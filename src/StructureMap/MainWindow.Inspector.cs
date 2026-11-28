@@ -1,0 +1,180 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using StructureMap.Core;
+
+namespace StructureMap;
+
+public partial class MainWindow
+{
+    private void RefreshInspector()
+    {
+        if (!_ready || CanvasView.Page is null) return;
+        _nameEditor = null;
+        Inspector.Children.Clear();
+
+        if (CanvasView.EdgeId is Guid e && Current.Edges.FirstOrDefault(x => x.Id == e) is { } edge)
+        {
+            InspectorType.Text = "关系";
+            _nameEditor = TextField("关系名称", edge.Label, 120, s => edge.Label = s);
+            TextField("传递方式", edge.Medium, 120, s => edge.Medium = s);
+            ChoiceField("方向", Enum.GetValues<Direction>(), DirectionName, edge.Direction, x => edge.Direction = x);
+            if (edge.FromSide == Side.Auto && edge.ToSide == Side.Auto)
+                ChoiceField("走线", Enum.GetValues<RouteKind>(), RouteName, edge.Route, x => edge.Route = x);
+            else Inspector.Children.Add(new TextBlock { Text = "走线  ·  直角折线", Foreground = GraphPainter.Muted, Margin = new(0,10,0,0) });
+            ChoiceField("起点", Current.Nodes.Where(n => n.Id != edge.To).Select(n => n.Id), NodeName, edge.From,
+                x => edge.From = x, rebuild: true);
+            PortFields(edge,true);
+            ChoiceField("终点", Current.Nodes.Where(n => n.Id != edge.From).Select(n => n.Id), NodeName, edge.To,
+                x => edge.To = x, rebuild: true);
+            PortFields(edge,false);
+            var dashed = new CheckBox { Content = "虚线", IsChecked = edge.Dashed, Margin = new(0,10,0,0) };
+            dashed.Checked += (_,_) => { edge.Dashed = true; Changed(); };
+            dashed.Unchecked += (_,_) => { edge.Dashed = false; Changed(); };
+            Inspector.Children.Add(dashed);
+            TextField("备注", edge.Notes, 4000, s => edge.Notes = s, multiline:true);
+            AddInspectorButton("交换起点和终点", () => { edge.Reverse(); Changed(recreateInspector: true); });
+            AddInspectorButton("删除关系", DeleteSelection);
+            return;
+        }
+
+        if (CanvasView.Nodes.Count > 1)
+        {
+            InspectorType.Text = "多选";
+            LabelField($"已选 {CanvasView.Nodes.Count} 个节点");
+            AddInspectorButton("删除所选节点", DeleteSelection);
+            return;
+        }
+
+        if (Current.Nodes.FirstOrDefault(n => CanvasView.Nodes.Contains(n.Id)) is { } node)
+        {
+            InspectorType.Text = "节点";
+            _nameEditor = TextField("节点名称", node.Title, 120, s => node.Title = s, fallback:"未命名节点");
+            ChoiceField("类型", Enum.GetValues<NodeKind>(), GraphPainter.KindName, node.Kind, x => node.Kind = x);
+            TextField("摘要", node.Detail, 240, s => node.Detail = s);
+            TextField("备注", node.Notes, 4000, s => node.Notes = s, multiline:true);
+            NumberField("宽度", () => node.Width, x => node.Width = x, 92, 1000);
+            NumberField("高度", () => node.Height, x => node.Height = x, 60, 800);
+            AddInspectorButton("删除节点", DeleteSelection);
+            return;
+        }
+
+        var page = Current;
+        InspectorType.Text = "图页";
+        TextField("项目名称", _session.Document.Title, 120, s => _session.Document.Title = s, fallback:"未命名项目");
+        _nameEditor = TextField("图页名称", page.Title, 120, s => page.Title = s, fallback:"未命名图页");
+        ChoiceField("图页分类", Enum.GetValues<PageKind>(), GraphPainter.PageKindName, page.Kind, x => page.Kind = x);
+        TextField("图页备注", page.Notes, 4000, s => page.Notes = s, multiline:true);
+    }
+
+    private string NodeName(Guid id) => Current.Nodes.First(x => x.Id == id).Title;
+
+    private void PortFields(DiagramEdge edge, bool start)
+    {
+        var name = start ? "起点" : "终点";
+        var side = start ? edge.FromSide : edge.ToSide;
+        var toggle = new CheckBox
+        {
+            Content = "锁定" + name,
+            ToolTip = "锁定后，不会因节点交换位置而换边。",
+            IsChecked = side != Side.Auto,
+            Margin = new(0,9,0,0)
+        };
+        Inspector.Children.Add(toggle);
+        toggle.Checked += (_,_) =>
+        {
+            var n = Current.Nodes.First(n => n.Id == (start ? edge.From : edge.To));
+            var other = Current.Nodes.First(n => n.Id == (start ? edge.To : edge.From));
+            Set(new(Routing.Facing(n.Bounds,other.Bounds.Center)));
+            Changed(recreateInspector:true);
+        };
+        toggle.Unchecked += (_,_) => { Set(new(Side.Auto)); Changed(recreateInspector:true); };
+        if (side == Side.Auto) return;
+        double Offset() => start ? edge.FromOffset : edge.ToOffset;
+        ChoiceField(name+"边", Enum.GetValues<Side>().Where(s=>s!=Side.Auto), SideName,side, x => Set(new(x,Offset())));
+        NumberField(name+"边上位置 (%)", () => Offset()*100,
+            percent => Set(new(start ? edge.FromSide : edge.ToSide,percent/100)),0,100,
+            "水平边从左到右，垂直边从上到下。");
+        void Set(Port p)
+        {
+            if (start) { edge.FromSide=p.Side; edge.FromOffset=p.Offset; }
+            else { edge.ToSide=p.Side; edge.ToOffset=p.Offset; }
+        }
+    }
+
+    private void LabelField(string label) => Inspector.Children.Add(new TextBlock
+    {
+        Text = label, Foreground = GraphPainter.Muted, FontSize = 12,
+        Margin = new(0,10,0,5), TextWrapping = TextWrapping.Wrap
+    });
+
+    private TextBox TextField(string label, string value, int maxLength, Action<string> set,
+        bool multiline = false, string? fallback = null)
+    {
+        LabelField(label);
+        var box = new TextBox { Text = value, MaxLength = maxLength, AcceptsReturn = multiline,
+            MinHeight = multiline ? 70 : 29, MaxHeight = multiline ? 180 : double.PositiveInfinity,
+            TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
+            VerticalScrollBarVisibility = multiline ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden };
+        AutomationProperties.SetName(box,label);
+        Inspector.Children.Add(box);
+        var previous = value;
+        void Commit()
+        {
+            var next = box.Text.Trim();
+            if (next.Length == 0 && fallback is not null) next = fallback;
+            if (box.Text != next) box.Text = next;
+            if (previous == next) return;
+            previous = next;
+            set(next);
+            Changed();
+        }
+        box.LostKeyboardFocus += (_,_) => Commit();
+        box.PreviewKeyDown += (_,args) =>
+        {
+            if (args.Key != Key.Enter || (multiline && !Keyboard.Modifiers.HasFlag(ModifierKeys.Control))) return;
+            Commit();
+            CanvasView.Focus();
+            args.Handled = true;
+        };
+        return box;
+    }
+
+    private void NumberField(string label, Func<double> get, Action<double> set, double min, double max, string? tooltip = null)
+    {
+        string Display() => get().ToString("0.##", CultureInfo.CurrentCulture);
+        var box = TextField(label,Display(),18,s =>
+        {
+            if (double.TryParse(s,NumberStyles.Float,CultureInfo.CurrentCulture,out var amount) && double.IsFinite(amount))
+                set(Math.Clamp(amount,min,max));
+        });
+        box.ToolTip = tooltip;
+        box.LostKeyboardFocus += (_,_) => box.Text = Display();
+    }
+
+    private void ChoiceField<T>(string label, IEnumerable<T> values, Func<T,string> name, T current, Action<T> set, bool rebuild = false)
+    {
+        LabelField(label);
+        var box = new ComboBox { MinHeight = 29, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(box,label);
+        FillChoices(box,values,name,current);
+        box.SelectionChanged += (_,_) =>
+        {
+            if (box.SelectedItem is Choice<T> choice)
+            {
+                set(choice.Value);
+                Changed(recreateInspector:rebuild);
+            }
+        };
+        Inspector.Children.Add(box);
+    }
+
+    private void AddInspectorButton(string text, Action action)
+    {
+        var b = new Button { Content = text, Margin = new(0,11,0,0), HorizontalContentAlignment = HorizontalAlignment.Center };
+        b.Click += (_,_) => action();
+        Inspector.Children.Add(b);
+    }
+}

@@ -1,0 +1,364 @@
+using System.ComponentModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using StructureMap.Core;
+
+namespace StructureMap;
+
+public partial class MainWindow : Window
+{
+    private EditSession _session = new(Sample.Create());
+    internal static readonly ProjectLibrary Library = new(AppContext.BaseDirectory);
+    private readonly bool _confirmClose;
+    private string? _file;
+    private bool _refresh, _ready;
+    private TextBox? _nameEditor;
+    private DiagramPage Current => CanvasView.Page ?? _session.Document.Pages[0];
+    private sealed record PageItem(Guid Id, string Title, string KindLabel);
+    private sealed record NodeItem(Guid Id, string Title, Brush Color);
+    private sealed record Choice<T>(T Value, string Name);
+
+    public MainWindow() : this(confirmClose: true) { }
+
+    internal MainWindow(bool confirmClose)
+    {
+        _confirmClose = confirmClose;
+        InitializeComponent();
+        if (confirmClose)
+        {
+            CanvasView.HardwareCanvas = true;
+            var gpu = new GpuCanvasHost(CanvasView);
+            gpu.Status += (name,error) => { GpuLabel.Text = name; GpuLabel.ToolTip = error ?? "Direct2D 硬件画布；不使用软件回退"; };
+            CanvasSite.Children.Add(gpu);
+        }
+        FillChoices(NodeKindPicker, Enum.GetValues<NodeKind>(), GraphPainter.KindName, NodeKind.Process);
+        FillChoices(DirectionPicker, Enum.GetValues<Direction>(), DirectionName, Direction.Forward);
+        NodeKindPicker.SelectionChanged += (_,_) =>
+        {
+            if (NodeKindPicker.SelectedItem is Choice<NodeKind> c) CanvasView.PlaceKind = c.Value;
+        };
+        DirectionPicker.SelectionChanged += (_,_) =>
+        {
+            if (DirectionPicker.SelectedItem is Choice<Direction> c) CanvasView.ConnectDirection = c.Value;
+        };
+        CanvasView.Selected += () => { RefreshOutline(); RefreshInspector(); RefreshStatus(); };
+        CanvasView.Edited += () => Changed(recreateInspector: true);
+        CanvasView.ToolChanged += PaintTools;
+        CanvasView.ViewChanged += () => ZoomLabel.Text = $"{CanvasView.Zoom:P0}";
+        CanvasView.EditName += () => { _nameEditor?.Focus(); _nameEditor?.SelectAll(); };
+        _ready = true;
+        ShowPage(_session.Document.Pages[0].Id, fit: false);
+        PaintTools();
+        Loaded += (_,_) => CanvasView.Fit();
+    }
+
+    internal void SetDocument(DiagramDocument document, string? path)
+    {
+        _session = new(document);
+        _file = path;
+        CanvasView.Mode = Tool.Select;
+        ShowPage(document.Pages[0].Id, fit: true);
+    }
+
+    private void ShowPage(Guid pageId, bool fit, bool preserve = false)
+    {
+        var page = _session.Document.Pages.FirstOrDefault(p => p.Id == pageId) ?? _session.Document.Pages[0];
+        CanvasView.SetPage(page,preserve);
+        RefreshPages();
+        RefreshStatus();
+        if (fit) CanvasView.Fit();
+    }
+
+    private void RefreshPages()
+    {
+        var before = _refresh;
+        _refresh = true;
+        try
+        {
+            var pages = _session.Document.Pages.Select(p => new PageItem(p.Id,p.Title,GraphPainter.PageKindName(p.Kind))).ToArray();
+            PageList.ItemsSource = pages;
+            PageList.SelectedItem = pages.FirstOrDefault(x => x.Id == Current.Id);
+            RemovePageButton.IsEnabled = pages.Length > 1;
+        }
+        finally { _refresh = before; }
+    }
+
+    private void RefreshOutline()
+    {
+        if (!_ready || CanvasView.Page is null) return;
+        var before = _refresh;
+        _refresh = true;
+        try
+        {
+            var term = SearchBox.Text.Trim();
+            var items = Current.Nodes.Where(n => term.Length == 0 ||
+                n.Title.Contains(term,StringComparison.CurrentCultureIgnoreCase) ||
+                n.Detail.Contains(term,StringComparison.CurrentCultureIgnoreCase) ||
+                n.Notes.Contains(term,StringComparison.CurrentCultureIgnoreCase))
+                .Select(n => new NodeItem(n.Id,n.Title,GraphPainter.NodeColor(n.Kind))).ToArray();
+            OutlineList.ItemsSource = items;
+            OutlineList.SelectedItem = CanvasView.Nodes.Count == 1 ? items.FirstOrDefault(n => CanvasView.Nodes.Contains(n.Id)) : null;
+        }
+        finally { _refresh = before; }
+    }
+
+    private void Changed(bool recreateInspector = false)
+    {
+        if (!_ready) return;
+        _session.Commit();
+        RefreshPages();
+        RefreshOutline();
+        RefreshStatus();
+        if (recreateInspector) RefreshInspector();
+        CanvasView.Redraw();
+    }
+
+    private void RefreshStatus()
+    {
+        if (!_ready) return;
+        ProjectTitle.Text = _session.Document.Title;
+        PageTitle.Text = Current.Title;
+        PageNotes.Text = Current.Notes.Split('\n')[0].Trim();
+        PageBadge.Text = GraphPainter.PageKindName(Current.Kind);
+        Counts.Text = $"{Current.Nodes.Count} 节点   ·   {Current.Edges.Count} 关系";
+        var where = _file is null ? "未保存项目" : Path.GetFileName(_file);
+        StatusText.Text = $"{where}{(_session.Dirty ? "  ·  有修改" : "")}   |   {ToolName(CanvasView.Mode)}";
+        ZoomLabel.Text = $"{CanvasView.Zoom:P0}";
+        UndoButton.IsEnabled = _session.CanUndo;
+        RedoButton.IsEnabled = _session.CanRedo;
+        Title = $"{_session.Document.Title}{(_session.Dirty ? " *" : "")} | 逻辑结构绘图工具";
+    }
+
+    private static string ToolName(Tool t) => t switch { Tool.Place => "放置节点", Tool.Connect => "连接节点", Tool.Pan => "平移画布", _ => "选择" };
+    private static string DirectionName(Direction d) => d switch { Direction.Both => "双向", Direction.None => "无方向", _ => "单向" };
+    private static string SideName(Side s) => s switch { Side.Left => "左侧", Side.Top => "上侧", Side.Right => "右侧", Side.Bottom => "下侧", _ => "自动" };
+    private static string RouteName(RouteKind r) => r switch { RouteKind.Curve => "曲线", RouteKind.Straight => "直线", _ => "折线" };
+
+    private void PaintTools()
+    {
+        Paint(SelectButton,Tool.Select); Paint(PlaceButton,Tool.Place);
+        Paint(ConnectButton,Tool.Connect); Paint(PanButton,Tool.Pan);
+        RefreshStatus();
+        void Paint(Button b, Tool t)
+        {
+            var selected = CanvasView.Mode == t;
+            b.Background = selected ? GraphPainter.ColorOf("#E3F3EF") : Brushes.White;
+            b.Foreground = selected ? GraphPainter.Accent : GraphPainter.Ink;
+            b.BorderBrush = GraphPainter.ColorOf(selected ? "#9FCFC4" : "#DFE5E9");
+        }
+    }
+
+    private void PageSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_ready && !_refresh && PageList.SelectedItem is PageItem item && item.Id != Current.Id)
+            ShowPage(item.Id,fit: true);
+    }
+    private void OutlineSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_ready && !_refresh && OutlineList.SelectedItem is NodeItem item) CanvasView.FocusNode(item.Id);
+    }
+    private void SearchChanged(object sender, TextChangedEventArgs e) => RefreshOutline();
+    private void AddPageClick(object sender, RoutedEventArgs e)
+    {
+        if (_session.Document.Pages.Count >= 128) return;
+        var page = new DiagramPage { Title = $"图页 {_session.Document.Pages.Count + 1}", Kind = PageKind.Free };
+        _session.Document.Pages.Add(page);
+        Changed();
+        ShowPage(page.Id,fit:true);
+        _nameEditor?.Focus();
+        _nameEditor?.SelectAll();
+    }
+    private void RemovePageClick(object sender, RoutedEventArgs e)
+    {
+        if (_session.Document.Pages.Count <= 1) return;
+        var index = _session.Document.Pages.IndexOf(Current);
+        _session.Document.Pages.RemoveAt(index);
+        Changed();
+        ShowPage(_session.Document.Pages[Math.Min(index,_session.Document.Pages.Count-1)].Id,fit:true);
+    }
+
+    private void SetTool(Tool t) { CanvasView.Focus(); CanvasView.Mode = t; }
+    private void SelectToolClick(object sender, RoutedEventArgs e) => SetTool(Tool.Select);
+    private void PlaceToolClick(object sender, RoutedEventArgs e) => SetTool(Tool.Place);
+    private void ConnectToolClick(object sender, RoutedEventArgs e) => SetTool(Tool.Connect);
+    private void PanToolClick(object sender, RoutedEventArgs e) => SetTool(Tool.Pan);
+    private void FitClick(object sender, RoutedEventArgs e) => CanvasView.Fit();
+    private void ZoomOutClick(object sender, RoutedEventArgs e) => CanvasView.ZoomAt(1/1.2,CanvasView.CenterScreen);
+    private void ZoomInClick(object sender, RoutedEventArgs e) => CanvasView.ZoomAt(1.2,CanvasView.CenterScreen);
+    private void SnapClick(object sender, RoutedEventArgs e) => UpdateSnap();
+    private void UpdateSnap()
+    {
+        CanvasView.Snap = SnapCheck.IsChecked == true;
+        SnapCheck.Background = CanvasView.Snap ? GraphPainter.ColorOf("#D5EFE9") : SystemColors.ControlBrush;
+        SnapCheck.ToolTip = $"网格吸附：{(CanvasView.Snap ? "开" : "关")} (G)";
+    }
+    private void UndoClick(object sender, RoutedEventArgs e) => Undo(false);
+    private void RedoClick(object sender, RoutedEventArgs e) => Undo(true);
+
+    private void Undo(bool redo)
+    {
+        var id = Current.Id;
+        CanvasView.CancelGesture();
+        if (redo ? _session.Redo() : _session.Undo()) ShowPage(id,fit: false,preserve: true);
+    }
+
+    private void DeleteSelection()
+    {
+        if (CanvasView.Nodes.Count == 0 && CanvasView.EdgeId is null) return;
+        var edges = new HashSet<Guid>();
+        if (CanvasView.EdgeId is Guid id) edges.Add(id);
+        Current.Remove(CanvasView.Nodes,edges);
+        CanvasView.SelectNodes([]);
+        Changed();
+    }
+
+    private void CopyNodes()
+    {
+        if (CanvasView.Nodes.Count == 0) return;
+        var item = new DiagramPage { Nodes = Current.Nodes.Where(n => CanvasView.Nodes.Contains(n.Id)).ToList(),
+            Edges = Current.Edges.Where(e => CanvasView.Nodes.Contains(e.From) && CanvasView.Nodes.Contains(e.To)).ToList() };
+        try { Clipboard.SetText(DocumentFile.Encode(new DiagramDocument { Pages = [item] })); }
+        catch (System.Runtime.InteropServices.ExternalException) { ShowError("剪贴板被其他应用占用。"); }
+    }
+
+    private void PasteNodes()
+    {
+        DiagramPage page;
+        try { if (!Clipboard.ContainsText()) return; page = DocumentFile.Decode(Clipboard.GetText()).Pages[0]; }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException or System.Runtime.InteropServices.ExternalException) { return; }
+        if (page.Nodes.Count == 0 || Current.Nodes.Count + page.Nodes.Count > 5000 || Current.Edges.Count + page.Edges.Count > 12000) return;
+        var ids = new Dictionary<Guid,Guid>();
+        var bounds = page.Nodes.Select(n => n.Bounds).Aggregate((a,b) => a.Union(b));
+        var target = CanvasView.ToWorld(CanvasView.CenterScreen);
+        var delta = target - bounds.Center + new Pt(20,20);
+        foreach (var n in page.Nodes)
+        {
+            var copy = n.CopyAt(Math.Clamp(n.X+delta.X,-999999,999999),Math.Clamp(n.Y+delta.Y,-999999,999999));
+            Current.Nodes.Add(copy); ids[n.Id] = copy.Id;
+        }
+        foreach (var e in page.Edges) Current.Edges.Add(e.Remap(ids));
+        CanvasView.SelectNodes(ids.Values);
+        Changed();
+    }
+
+    private void WindowKeyDown(object sender, KeyEventArgs e)
+    {
+        if (!_ready) return;
+        var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        if (ctrl)
+        {
+            switch (e.Key)
+            {
+                case Key.S: CanvasView.Focus(); Save(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); e.Handled = true; return;
+                case Key.O: Open(); e.Handled = true; return;
+                case Key.N: New(); e.Handled = true; return;
+            }
+        }
+        if (e.OriginalSource is TextBoxBase or ComboBox || Keyboard.FocusedElement is TextBoxBase or ComboBox) return;
+        if (ctrl)
+        {
+            switch (e.Key)
+            {
+                case Key.Z: Undo(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); break;
+                case Key.Y: Undo(true); break;
+                case Key.C: CopyNodes(); break;
+                case Key.V: PasteNodes(); break;
+                case Key.A: CanvasView.SelectNodes(Current.Nodes.Select(n=>n.Id)); break;
+                default: return;
+            }
+        }
+        else
+        {
+            switch (e.Key)
+            {
+                case Key.Q: SetTool(Tool.Select); break;
+                case Key.N: SetTool(Tool.Place); break;
+                case Key.C: SetTool(Tool.Connect); break;
+                case Key.H: SetTool(Tool.Pan); break;
+                case Key.G: SnapCheck.IsChecked = SnapCheck.IsChecked != true; UpdateSnap(); break;
+                case Key.F: CanvasView.Fit(); break;
+                case Key.F2: _nameEditor?.Focus(); _nameEditor?.SelectAll(); break;
+                case Key.Delete: DeleteSelection(); break;
+                case Key.Escape: SetTool(Tool.Select); CanvasView.CancelGesture(); CanvasView.SelectNodes([]); break;
+                default: return;
+            }
+        }
+        e.Handled = true;
+    }
+
+    private void SaveClick(object sender, RoutedEventArgs e) => Save(false);
+    private bool Save(bool asNew)
+    {
+        try
+        {
+            CanvasView.Focus();
+            _file = Library.Save(_session.Document,asNew ? null : _file);
+            _session.MarkSaved();
+            RefreshStatus();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+        { ShowError(ex.Message); return false; }
+    }
+
+    private bool CanLeave()
+    {
+        if (!_session.Dirty) return true;
+        return MessageBox.Show(this,"当前项目有未保存的修改。是否保存到项目库？","逻辑结构绘图工具",MessageBoxButton.YesNoCancel,MessageBoxImage.Warning,MessageBoxResult.Cancel) switch
+        { MessageBoxResult.Yes => Save(false), MessageBoxResult.No => true, _ => false };
+    }
+    private void WindowClosing(object? sender, CancelEventArgs e)
+    {
+        if (_ready && _confirmClose) { CanvasView.Focus(); e.Cancel = !CanLeave(); }
+    }
+
+    private void NewClick(object sender, RoutedEventArgs e) => New();
+    private void New() { CanvasView.Focus(); if (CanLeave()) SetDocument(DiagramDocument.Empty(),null); }
+    private void OpenClick(object sender, RoutedEventArgs e) => Open();
+    private void Open()
+    {
+        CanvasView.Focus();
+        if (!CanLeave()) return;
+        var dialog = new ProjectPicker(Library,_file) { Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner };
+        if (dialog.ShowDialog()==true && dialog.Document is { } doc) SetDocument(doc,dialog.SavedPath);
+    }
+    internal void OpenPath(string path)
+    {
+        try { SetDocument(DocumentFile.Read(path),Library.Manages(path) ? Path.GetFullPath(path) : null); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException or ArgumentException)
+        { ShowError(ex.Message); }
+    }
+    private void SampleClick(object sender, RoutedEventArgs e)
+    {
+        if (CanLeave()) SetDocument(Sample.Create(),null);
+    }
+
+    private void ExportClick(object sender, RoutedEventArgs e)
+    {
+        CanvasView.Focus();
+        var dialog = new ExportPicker(_session.Document,Current.Id,Library.ExportRoot) { Owner=this };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            var (folder,count) = DiagramExport.WriteBatch(Library,_session.Document,dialog.Pages,dialog.Formats);
+            StatusText.Text = $"已导出 {count} 个文件";
+            MessageBox.Show(this,$"已导出 {count} 个文件：\n\n{folder}","导出完成",MessageBoxButton.OK,MessageBoxImage.Information);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or InvalidDataException)
+        { ShowError(ex.Message); }
+    }
+
+    private void ShowError(string text) => MessageBox.Show(this,text,"操作未完成",MessageBoxButton.OK,MessageBoxImage.Warning);
+
+    private static void FillChoices<T>(ComboBox box, IEnumerable<T> values, Func<T,string> label, T selected)
+    {
+        var items = values.Select(v => new Choice<T>(v,label(v))).ToArray();
+        box.DisplayMemberPath = nameof(Choice<T>.Name);
+        box.ItemsSource = items;
+        box.SelectedItem = items.FirstOrDefault(i => EqualityComparer<T>.Default.Equals(i.Value,selected));
+    }
+}

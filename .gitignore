@@ -1,0 +1,17 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+artifacts/
+*.exe
+*.dll
+*.pdb
+*.structmap
+*.tmp
+*.userprefs
+/可运行版本/
+/独立启动版/
+/验收记录/
+项目库/
+导出/
