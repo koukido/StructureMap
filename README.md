@@ -15,4 +15,4 @@ dotnet run --project src/StructureMap -c Release
 
 The canvas uses hardware Direct2D and requires a compatible graphics driver. Files and exports stay on your computer. To get started, choose the built-in example in the project picker.
 
-[简体中文使用说明](使用说明.md) · [Version history](CHANGELOG.md)
+[English quick start](docs/GettingStarted.en.md) · [简体中文快速入门](docs/快速入门.md) · [日本語ガイド](docs/はじめに.md) · [Version history](docs/ReleaseNotes.en.md)

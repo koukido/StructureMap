@@ -29,12 +29,13 @@ public partial class MainWindow : Window
     {
         _confirmClose = confirmClose;
         InitializeComponent();
+        FontFamily=UiLanguage.Font;
         BuildVersionButton.Content = $"v{BuildVersion}";
         if (hardwareCanvas ?? confirmClose)
         {
             CanvasView.HardwareCanvas = true;
             var gpu = new GpuCanvasHost(CanvasView);
-            gpu.Status += (name,error) => { GpuLabel.Text = name; GpuLabel.ToolTip = error ?? "Direct2D 硬件画布；不使用软件回退"; };
+            gpu.Status += (name,error) => { GpuLabel.Text = name; GpuLabel.ToolTip = error ?? UiStrings.T("Direct2D 硬件画布；不使用软件回退"); };
             CanvasSite.Children.Add(gpu);
         }
         FillChoices(NodeKindPicker, Enum.GetValues<NodeKind>(), GraphPainter.KindName, NodeKind.Process);
@@ -140,10 +141,10 @@ public partial class MainWindow : Window
         RefreshParentPage();
         PageNotes.Text = Current.Notes.Split('\n')[0].Trim();
         PageBadge.Text = GraphPainter.PageKindName(Current.Kind);
-        Counts.Text = $"{Current.Nodes.Count} 节点   ·   {Current.Edges.Count} 关系";
-        var where = _file is null ? "未保存项目" : Path.GetFileName(_file);
-        StatusText.Text = $"{where}{(_session.Dirty ? "  ·  有修改" : "")}   |   {ToolName(CanvasView.Mode)}" +
-            (CanvasView.Mode is Tool.Place ? $" · 点击画布放置{GraphPainter.KindName(CanvasView.PlaceKind)}" : "");
+        Counts.Text = UiStrings.F("{0} 节点   ·   {1} 关系", Current.Nodes.Count, Current.Edges.Count);
+        var where = _file is null ? UiStrings.T("未保存项目") : Path.GetFileName(_file);
+        StatusText.Text = $"{where}{(_session.Dirty ? UiStrings.T("  ·  有修改") : "")}   |   {ToolName(CanvasView.Mode)}" +
+            (CanvasView.Mode is Tool.Place ? UiStrings.F(" · 点击画布放置{0}", GraphPainter.KindName(CanvasView.PlaceKind)) : "");
         AddPortButton.IsEnabled = SelectedTable is { Interfaces.Count: < PortLayout.MaxRows };
         InsertJunctionButton.IsEnabled = CanvasView.EdgeId.HasValue;
         ZoomLabel.Text = $"{CanvasView.Zoom:P0}";
@@ -152,10 +153,10 @@ public partial class MainWindow : Window
         Title = $"{_session.Document.Title}{(_session.Dirty ? " *" : "")} | StructureMap v{BuildVersion}";
     }
 
-    private static string ToolName(Tool t) => t switch { Tool.Place => "放置节点", Tool.Connect => "连接节点", Tool.Pan => "平移画布", _ => "选择" };
-    private static string DirectionName(Direction d) => d switch { Direction.Both => "双向", Direction.None => "无方向", _ => "单向" };
-    private static string SideName(Side s) => s switch { Side.Left => "左侧", Side.Top => "上侧", Side.Right => "右侧", Side.Bottom => "下侧", _ => "自动" };
-    private static string RouteName(RouteKind r) => r switch { RouteKind.Curve => "曲线", RouteKind.Straight => "直线", _ => "折线" };
+    private static string ToolName(Tool t) => t switch { Tool.Place => UiStrings.T("放置节点"), Tool.Connect => UiStrings.T("连接节点"), Tool.Pan => UiStrings.T("平移画布"), _ => UiStrings.T("选择") };
+    private static string DirectionName(Direction d) => d switch { Direction.Both => UiStrings.T("双向"), Direction.None => UiStrings.T("无方向"), _ => UiStrings.T("单向") };
+    private static string SideName(Side s) => s switch { Side.Left => UiStrings.T("左侧"), Side.Top => UiStrings.T("上侧"), Side.Right => UiStrings.T("右侧"), Side.Bottom => UiStrings.T("下侧"), _ => UiStrings.T("自动") };
+    private static string RouteName(RouteKind r) => r switch { RouteKind.Curve => UiStrings.T("曲线"), RouteKind.Straight => UiStrings.T("直线"), _ => UiStrings.T("折线") };
 
     private void PaintTools()
     {
@@ -185,7 +186,7 @@ public partial class MainWindow : Window
     private void AddPage()
     {
         if (_session.Document.Pages.Count >= 128) return;
-        var page = new DiagramPage { Title = $"图页 {_session.Document.Pages.Count + 1}", Kind = PageKind.Free };
+        var page = new DiagramPage { Title = UiStrings.F("图页 {0}", _session.Document.Pages.Count + 1), Kind = PageKind.Free };
         _session.Document.Pages.Add(page);
         Changed();
         ShowPage(page.Id,fit:true);
@@ -215,7 +216,7 @@ public partial class MainWindow : Window
     {
         CanvasView.Snap = SnapCheck.IsChecked == true;
         SnapCheck.Background = CanvasView.Snap ? GraphPainter.ColorOf("#D5EFE9") : SystemColors.ControlBrush;
-        SnapCheck.ToolTip = $"网格吸附：{(CanvasView.Snap ? "开" : "关")} (G)";
+        SnapCheck.ToolTip = UiStrings.F("网格吸附：{0} (G)", (CanvasView.Snap ? UiStrings.T("开") : UiStrings.T("关")));
     }
     private void UndoClick(object sender, RoutedEventArgs e) => Undo(false);
     private void RedoClick(object sender, RoutedEventArgs e) => Undo(true);
@@ -249,7 +250,7 @@ public partial class MainWindow : Window
                 .Select(n=>n.CopyAt(n.X,n.Y,keepId:true)).ToList(),
             Edges = Current.Edges.Where(e => CanvasView.Nodes.Contains(e.From) && CanvasView.Nodes.Contains(e.To)).ToList() };
         try { Clipboard.SetText(DocumentFile.Encode(new DiagramDocument { Pages = [item] })); }
-        catch (System.Runtime.InteropServices.ExternalException) { ShowError("剪贴板被其他应用占用。"); }
+        catch (System.Runtime.InteropServices.ExternalException) { ShowError(UiStrings.T("剪贴板被其他应用占用。")); }
     }
 
     private void PasteNodes(Pt? at = null)
@@ -335,7 +336,7 @@ public partial class MainWindow : Window
     private bool CanLeave()
     {
         if (!_session.Dirty) return true;
-        return MessageBox.Show(this,"当前项目有未保存的修改。是否保存到项目库？","逻辑结构绘图工具",MessageBoxButton.YesNoCancel,MessageBoxImage.Warning,MessageBoxResult.Cancel) switch
+        return MessageBox.Show(this,UiStrings.T("当前项目有未保存的修改。是否保存到项目库？"),UiStrings.T("逻辑结构绘图工具"),MessageBoxButton.YesNoCancel,MessageBoxImage.Warning,MessageBoxResult.Cancel) switch
         { MessageBoxResult.Yes => Save(false), MessageBoxResult.No => true, _ => false };
     }
     private void WindowClosing(object? sender, CancelEventArgs e)
@@ -376,14 +377,15 @@ public partial class MainWindow : Window
         try
         {
             var (folder,count) = DiagramExport.WriteBatch(Library,_session.Document,dialog.Pages,dialog.Formats,CanvasView);
-            StatusText.Text = $"已导出 {count} 个文件";
-            MessageBox.Show(this,$"已导出 {count} 个文件：\n\n{folder}","导出完成",MessageBoxButton.OK,MessageBoxImage.Information);
+            StatusText.Text = UiStrings.F("已导出 {0} 个文件", count);
+            MessageBox.Show(this,UiStrings.F("已导出 {0} 个文件：\n\n{1}", count, folder),UiStrings.T("导出完成"),MessageBoxButton.OK,MessageBoxImage.Information);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or InvalidDataException)
         { ShowError(ex.Message); }
     }
 
-    private void ShowError(string text) => MessageBox.Show(this,text,"操作未完成",MessageBoxButton.OK,MessageBoxImage.Warning);
+    private void ShowError(string text) => MessageBox.Show(this,text,UiStrings.T("操作未完成"),MessageBoxButton.OK,MessageBoxImage.Warning);
+    private void LanguageClick(object sender,RoutedEventArgs e) => UiLanguage.ShowMenu(LanguageButton,this);
 
     private static void FillChoices<T>(ComboBox box, IEnumerable<T> values, Func<T,string> label, T selected)
     {

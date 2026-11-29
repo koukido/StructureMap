@@ -122,7 +122,7 @@ internal static class DiagramExport
         writer.WriteStartElement("svg",Svg);
         writer.WriteAttributeString("viewBox",$"{N(bounds.X)} {N(bounds.Y)} {N(bounds.Width)} {N(bounds.Height)}");
         if (viewport) writer.WriteAttributeString("overflow","hidden");
-        writer.WriteAttributeString("font-family","Microsoft YaHei UI, Microsoft YaHei, sans-serif");
+        writer.WriteAttributeString("font-family",$"{UiLanguage.FontName}, Microsoft YaHei UI, Yu Gothic UI, sans-serif");
         writer.WriteElementString("title",Svg,page.Title);
         RectElement(bounds,"white",null,0);
 

@@ -18,13 +18,13 @@ public static class DocumentFile
     public static string Encode(DiagramDocument doc) => JsonSerializer.Serialize(doc, Options);
     public static DiagramDocument Decode(string json)
     {
-        if (Encoding.UTF8.GetByteCount(json) > MaxBytes) throw new InvalidDataException("项目文件超过 16 MiB。");
+        if (Encoding.UTF8.GetByteCount(json) > MaxBytes) throw new InvalidDataException(L10n.T("项目文件超过 16 MiB。"));
         using var parsed = JsonDocument.Parse(json);
         if (parsed.RootElement.ValueKind != JsonValueKind.Object ||
             !parsed.RootElement.TryGetProperty("schemaVersion", out var version) ||
             version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var v) || v != 1)
-            throw new InvalidDataException("不是受支持的项目格式。");
-        var doc = parsed.RootElement.Deserialize<DiagramDocument>(Options) ?? throw new InvalidDataException("没有项目内容。");
+            throw new InvalidDataException(L10n.T("不是受支持的项目格式。"));
+        var doc = parsed.RootElement.Deserialize<DiagramDocument>(Options) ?? throw new InvalidDataException(L10n.T("没有项目内容。"));
         Validate(doc);
         return doc;
     }
@@ -32,7 +32,7 @@ public static class DocumentFile
     public static DiagramDocument Read(string path)
     {
         using var stream = File.OpenRead(path);
-        if (stream.Length > MaxBytes) throw new InvalidDataException("项目文件超过 16 MiB。");
+        if (stream.Length > MaxBytes) throw new InvalidDataException(L10n.T("项目文件超过 16 MiB。"));
         using var reader = new StreamReader(stream, Encoding.UTF8, true);
         return Decode(reader.ReadToEnd());
     }
@@ -41,7 +41,7 @@ public static class DocumentFile
     {
         Validate(doc);
         var json = Encode(doc);
-        if (Encoding.UTF8.GetByteCount(json) > MaxBytes) throw new InvalidDataException("项目文件超过 16 MiB。");
+        if (Encoding.UTF8.GetByteCount(json) > MaxBytes) throw new InvalidDataException(L10n.T("项目文件超过 16 MiB。"));
         var full = Path.GetFullPath(path);
         var tmp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -64,7 +64,7 @@ public static class DocumentFile
     public static void Validate(DiagramDocument doc)
     {
         if (doc.SchemaVersion != 1 || !Valid(doc.Title, 120) || doc.Pages is null || doc.Pages.Count is < 1 or > 128)
-            throw new InvalidDataException("项目标题、版本或图页数量有误。");
+            throw new InvalidDataException(L10n.T("项目标题、版本或图页数量有误。"));
         var pages = new HashSet<Guid>();
         var owners = new Dictionary<Guid,Guid>();
         foreach (var p in doc.Pages)
@@ -72,7 +72,7 @@ public static class DocumentFile
             if (p is null || p.Id == Guid.Empty || !pages.Add(p.Id) || !Enum.IsDefined(p.Kind) ||
                 !Valid(p.Title, 120) || !Valid(p.Notes, 8000) || p.Nodes is null || p.Edges is null ||
                 p.Nodes.Count > 5000 || p.Edges.Count > 12000)
-                throw new InvalidDataException("图页信息或图元数量有误。");
+                throw new InvalidDataException(L10n.T("图页信息或图元数量有误。"));
             var nodes = new HashSet<Guid>();
             var ports = new Dictionary<Guid,Dictionary<Guid,InterfaceDirection>>();
             foreach (var n in p.Nodes)
@@ -80,17 +80,17 @@ public static class DocumentFile
                 if (n is null || n.Id == Guid.Empty || !nodes.Add(n.Id) || !Enum.IsDefined(n.Kind) ||
                     !Valid(n.Title, 120) || !Valid(n.Detail, 240) || !Valid(n.Notes, 8000) ||
                     !At(n.X) || !At(n.Y) || !Size(n.Width, 92) || !Size(n.Height, 60))
-                    throw new InvalidDataException("节点数据有误。");
+                    throw new InvalidDataException(L10n.T("节点数据有误。"));
                 if (n.ChildPageId is Guid child && (child == Guid.Empty || !owners.TryAdd(child,p.Id)))
-                    throw new InvalidDataException("子图 ID 无效或被多个节点引用。");
+                    throw new InvalidDataException(L10n.T("子图 ID 无效或被多个节点引用。"));
                 if (n.Interfaces is null || n.Interfaces.Count > PortLayout.MaxRows || (n.Interfaces.Count > 0 && n.Kind != NodeKind.InterfaceTable))
-                    throw new InvalidDataException("接口列表不合法。");
+                    throw new InvalidDataException(L10n.T("接口列表不合法。"));
                 if (n.Interfaces.Count > 0)
                 {
                     var rows = new Dictionary<Guid,InterfaceDirection>();
                     foreach (var row in n.Interfaces)
                         if (row is null || row.Id == Guid.Empty || !Valid(row.Name,100) || !Enum.IsDefined(row.Direction) ||
-                            !rows.TryAdd(row.Id,row.Direction)) throw new InvalidDataException("接口数据不合法。");
+                            !rows.TryAdd(row.Id,row.Direction)) throw new InvalidDataException(L10n.T("接口数据不合法。"));
                     ports.Add(n.Id,rows);
                 }
             }
@@ -104,7 +104,7 @@ public static class DocumentFile
                     e.FromOffset is not (>= 0 and <= 1) || e.ToOffset is not (>= 0 and <= 1) ||
                     !Valid(e.Label, 120) || !Valid(e.Medium, 120) || !Valid(e.Notes, 8000) ||
                     !ValidPort(e.From,e.FromRowId,e.FromSide) || !ValidPort(e.To,e.ToRowId,e.ToSide))
-                    throw new InvalidDataException("连接数据有误：关系必须指向同一图页中的两个节点。");
+                    throw new InvalidDataException(L10n.T("连接数据有误：关系必须指向同一图页中的两个节点。"));
             }
             bool ValidPort(Guid node,Guid? row,Side side) => row is null ||
                 (ports.TryGetValue(node,out var rows) && rows.TryGetValue(row.Value,out var direction) &&
@@ -113,12 +113,12 @@ public static class DocumentFile
         }
         foreach (var child in owners.Keys)
         {
-            if (!pages.Contains(child)) throw new InvalidDataException("节点引用了不存在的子图。");
+            if (!pages.Contains(child)) throw new InvalidDataException(L10n.T("节点引用了不存在的子图。"));
             var path = new HashSet<Guid> { child };
             var page = child;
             while (owners.TryGetValue(page,out var parent))
             {
-                if (!path.Add(parent)) throw new InvalidDataException("子图不能循环引用。");
+                if (!path.Add(parent)) throw new InvalidDataException(L10n.T("子图不能循环引用。"));
                 page = parent;
             }
         }

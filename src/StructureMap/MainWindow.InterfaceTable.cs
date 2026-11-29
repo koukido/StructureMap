@@ -34,23 +34,23 @@ public partial class MainWindow
     private void AddPort(DiagramNode table)
     {
         if (table.Interfaces.Count >= PortLayout.MaxRows) return;
-        table.Interfaces.Add(new() { Name = $"接口 {table.Interfaces.Count+1}", Direction = InterfaceDirection.Input });
+        table.Interfaces.Add(new() { Name = UiStrings.F("接口 {0}", table.Interfaces.Count+1), Direction = InterfaceDirection.Input });
         Changed(recreateInspector:true);
         OpenInspector();
     }
 
     private void InterfaceFields(DiagramNode table)
     {
-        AddInspectorButton("＋ 新接口行",()=>AddPort(table));
+        AddInspectorButton(UiStrings.T("＋ 新接口行"),()=>AddPort(table));
         foreach (var row in table.Interfaces)
         {
-            TextField("接口名称",row.Name,100,s=>row.Name=s,fallback:"接口");
-            ChoiceField("接口方向",Enum.GetValues<InterfaceDirection>(),GraphPainter.InterfaceLabel,row.Direction,dir =>
+            TextField(UiStrings.T("接口名称"),row.Name,100,s=>row.Name=s,fallback:UiStrings.T("接口"));
+            ChoiceField(UiStrings.T("接口方向"),Enum.GetValues<InterfaceDirection>(),GraphPainter.InterfaceLabel,row.Direction,dir =>
             {
                 row.Direction = dir;
                 Current.DetachRow(table.Id,row.Id,dir);
             });
-            AddInspectorButton($"删除接口 · {row.Name}",() =>
+            AddInspectorButton(UiStrings.F("删除接口 · {0}", row.Name),() =>
             {
                 Current.DetachRow(table.Id,row.Id);
                 table.Interfaces.Remove(row);

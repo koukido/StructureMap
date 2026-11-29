@@ -12,6 +12,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        UiLanguage.Load();
         if (e.Args.Length == 2 && (e.Args[0] is "--demo-send" or "--queue-blender") && int.TryParse(e.Args[1],out var pid))
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -26,6 +27,18 @@ public partial class App : Application
             {
                 Directory.CreateDirectory(output);
                 File.WriteAllText(Path.Combine(output, "failure.txt"), ex.ToString());
+                Shutdown(1);
+            }
+            return;
+        }
+        if (e.Args is ["--verify-language", var locale, var languageOutput])
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            try { Verification.VerifyLanguage(locale,languageOutput); Shutdown(0); }
+            catch (Exception error)
+            {
+                Directory.CreateDirectory(languageOutput);
+                File.WriteAllText(Path.Combine(languageOutput,"language-failure.txt"),error.ToString());
                 Shutdown(1);
             }
             return;
@@ -65,7 +78,7 @@ public partial class App : Application
                 var a = Path.GetFullPath(leftPath);
                 var b = Path.GetFullPath(rightPath);
                 if (string.Equals(a,b,StringComparison.OrdinalIgnoreCase))
-                    throw new ArgumentException("并排打开时请选择两个不同的项目。");
+                    throw new ArgumentException(UiStrings.T("并排打开时请选择两个不同的项目。"));
                 var first = DocumentFile.Read(a);
                 var second = DocumentFile.Read(b);
                 var left = new MainWindow();
@@ -82,7 +95,7 @@ public partial class App : Application
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException or System.Text.Json.JsonException)
             {
-                MessageBox.Show(error.Message,"不能并排打开项目",MessageBoxButton.OK,MessageBoxImage.Warning);
+                MessageBox.Show(error.Message,UiStrings.T("不能并排打开项目"),MessageBoxButton.OK,MessageBoxImage.Warning);
                 Shutdown(1);
             }
             return;
@@ -115,8 +128,12 @@ public partial class App : Application
         ProjectPicker? picker = null;
         if (e.Args.Length == 0)
         {
-            picker = new ProjectPicker(StructureMap.MainWindow.Library);
-            if (picker.ShowDialog() != true) { Shutdown(); return; }
+            do
+            {
+                picker = new ProjectPicker(StructureMap.MainWindow.Library,reloadLanguage:true);
+                if (picker.ShowDialog() == true) break;
+                if (!picker.LanguageChanged) { Shutdown(); return; }
+            } while (picker.LanguageChanged);
         }
         var window = new MainWindow();
         if (picker?.Document is { } document) window.SetDocument(document,picker.SavedPath);
@@ -135,7 +152,7 @@ public partial class App : Application
         catch (Exception error)
         {
             // Separate sender, never overwrite or restart the running editor.
-            MessageBox.Show(error.Message,"实时演示未完成",MessageBoxButton.OK,MessageBoxImage.Warning);
+            MessageBox.Show(error.Message,UiStrings.T("实时演示未完成"),MessageBoxButton.OK,MessageBoxImage.Warning);
             Shutdown(1);
         }
     }

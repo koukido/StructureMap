@@ -28,10 +28,10 @@ public partial class MainWindow
             w.DemoNext.Visibility = Visibility.Collapsed;
             w.DemoPlay.Visibility = Visibility.Collapsed;
             w.DemoOverview.Visibility = Visibility.Collapsed;
-            w.EditQueueToggle.Content = paused ? "继续队列" : "暂停队列";
+            w.EditQueueToggle.Content = paused ? UiStrings.T("继续队列") : UiStrings.T("暂停队列");
             w.EditQueueToggle.IsEnabled = pending > 0 || paused;
             w.CancelQueueButton.Visibility = paused && pending > 0 ? Visibility.Visible : Visibility.Collapsed;
-            w.DemoStatus.Text = $"{(paused ? "队列暂停" : "协作队列")} · {completed}/{accepted} · 待处理 {pending} · {message}";
+            w.DemoStatus.Text = UiStrings.F("{0} · {1}/{2} · 待处理 {3} · {4}", (paused ? UiStrings.T("队列暂停") : UiStrings.T("协作队列")), completed, accepted, pending, message);
             w.DemoStatus.ToolTip = w.DemoStatus.Text;
         }
     }
@@ -49,8 +49,8 @@ public partial class MainWindow
     {
         _liveEnabled = enabled;
         if (!enabled) { _lastMark = null; CanvasView.CancelLiveMotion(); }
-        LiveButton.Content = enabled ? "协作开" : "协作";
-        LiveButton.ToolTip = enabled ? $"本机协作已开启 · 进程 {Environment.ProcessId}" : "本机协作关闭";
+        LiveButton.Content = enabled ? UiStrings.T("协作开") : UiStrings.T("协作");
+        LiveButton.ToolTip = enabled ? UiStrings.F("本机协作已开启 · 进程 {0}", Environment.ProcessId) : UiStrings.T("本机协作关闭");
         EditQueueToggle.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         if (!enabled) CancelQueueButton.Visibility = Visibility.Collapsed;
         if (!enabled && _demo is null) DemoBar.Visibility = Visibility.Collapsed;
@@ -61,16 +61,16 @@ public partial class MainWindow
     private void LiveClick(object sender,RoutedEventArgs e)
     {
         var menu = new ContextMenu { PlacementTarget = LiveButton };
-        var enabled = new MenuItem { Header = "允许本机协作", IsCheckable = true, IsChecked = _liveEnabled };
+        var enabled = new MenuItem { Header = UiStrings.T("允许本机协作"), IsCheckable = true, IsChecked = _liveEnabled };
         enabled.Click += (_,_) => EnableLive(enabled.IsChecked);
-        var follow = new MenuItem { Header = "跟随协作位置", IsCheckable = true, IsChecked = _followLive };
+        var follow = new MenuItem { Header = UiStrings.T("跟随协作位置"), IsCheckable = true, IsChecked = _followLive };
         follow.Click += (_,_) => _followLive = follow.IsChecked;
-        var activity = new MenuItem { Header = "查看改动记录", IsEnabled = _activity.Count > 0 };
+        var activity = new MenuItem { Header = UiStrings.T("查看改动记录"), IsEnabled = _activity.Count > 0 };
         activity.Click += (_,_) =>
         {
             var history = new Window
             {
-                Owner = this, Title = "协作记录", Width = 450, Height = 350,
+                Owner = this, Title = UiStrings.T("协作记录"), Width = 450, Height = 350,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Content = new ListBox { ItemsSource = _activity.Reverse().ToArray(), Margin = new(12) }
             };
@@ -87,8 +87,8 @@ public partial class MainWindow
         var mark = _liveEnabled ? _lastMark : null;
         CanvasView.CollaborationMark = mark?.PageId == Current.Id ? mark : null;
         var page = mark is not null ? _session.Document.Pages.FirstOrDefault(p => p.Id == mark.PageId)?.Title : null;
-        LiveStatus.Text = mark is null ? "本机协作 · 等待操作" :
-            $"协作 · {page} · {mark.Action}：{mark.Subject}";
+        LiveStatus.Text = mark is null ? UiStrings.T("本机协作 · 等待操作") :
+            UiStrings.F("协作 · {0} · {1}：{2}", page, mark.Action, mark.Subject);
         LiveStatus.ToolTip = _activity.Count > 0 ? string.Join("\n",_activity.Reverse().Take(12)) : LiveStatus.Text;
         CanvasView.Redraw();
     }
@@ -147,10 +147,10 @@ public partial class MainWindow
         var eligible = OpenWindows().Where(window => window._liveEnabled);
         if (edit.Op == "list") return new(true,Result:eligible.Select(window => window.DescribeLive()).ToArray());
         var target = eligible.FirstOrDefault(window => window._liveDocument == edit.DocumentId);
-        if (target is null) return new(false,"文档已切换、已关闭或未开启本机协作。");
+        if (target is null) return new(false,UiStrings.T("文档已切换、已关闭或未开启本机协作。"));
         if (edit.Op == "read") return new(true,Result:target._session.Document);
         if (edit.Revision.HasValue && target._revision != edit.Revision)
-            return new(false,"文档已有新修改；请重新读取并核对。");
+            return new(false,UiStrings.T("文档已有新修改；请重新读取并核对。"));
         if (target.CanvasView.IsManipulating || target.CanvasView.IsNavigating || target.Inspector.IsKeyboardFocusWithin ||
             !target.IsEnabled || target.OwnedWindows.OfType<Window>().Any(w => w.IsVisible && (w is ProjectPicker or ExportPicker)))
             return new(false,"用户正在编辑或操作对话框；请稍后重试。");
@@ -197,7 +197,7 @@ public partial class MainWindow
         var dialog = new ProjectPicker(Library,_file) { Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner };
         if (dialog.ShowDialog() != true || dialog.Document is not { } document) return;
         var other = FindOpen(dialog.SavedPath);
-        if (other == this) { ShowError("这个项目已在当前窗口打开，请选择另一份项目。"); return; }
+        if (other == this) { ShowError(UiStrings.T("这个项目已在当前窗口打开，请选择另一份项目。")); return; }
         var openNow = other is null;
         if (other is null)
         {

@@ -17,84 +17,84 @@ public partial class MainWindow
 
         if (CanvasView.EdgeId is Guid e && Current.Edges.FirstOrDefault(x => x.Id == e) is { } edge)
         {
-            InspectorType.Text = "关系";
-            _nameEditor = TextField("关系名称", edge.Label, 120, s => edge.Label = s);
-            TextField("传递方式", edge.Medium, 120, s => edge.Medium = s);
-            ChoiceField("方向", Enum.GetValues<Direction>(), DirectionName, edge.Direction, x => edge.Direction = x);
-            string[] colors=["蓝","青","紫","赭","橄榄","玫红","靛","深青"];
-            ChoiceField("线条颜色",Enumerable.Range(0,8).Select(i=>(int?)i).Prepend(null),
-                x=>x is int i ? colors[i] : "自动（按流向）",edge.ColorSlot,x=>edge.ColorSlot=x);
+            InspectorType.Text = UiStrings.T("关系");
+            _nameEditor = TextField(UiStrings.T("关系名称"), edge.Label, 120, s => edge.Label = s);
+            TextField(UiStrings.T("传递方式"), edge.Medium, 120, s => edge.Medium = s);
+            ChoiceField(UiStrings.T("方向"), Enum.GetValues<Direction>(), DirectionName, edge.Direction, x => edge.Direction = x);
+            string[] colors=[UiStrings.T("蓝"),UiStrings.T("青"),UiStrings.T("紫"),UiStrings.T("赭"),UiStrings.T("橄榄"),UiStrings.T("玫红"),UiStrings.T("靛"),UiStrings.T("深青")];
+            ChoiceField(UiStrings.T("线条颜色"),Enumerable.Range(0,8).Select(i=>(int?)i).Prepend(null),
+                x=>x is int i ? colors[i] : UiStrings.T("自动（按流向）"),edge.ColorSlot,x=>edge.ColorSlot=x);
             if (edge.FromSide == Side.Auto && edge.ToSide == Side.Auto)
-                ChoiceField("走线", Enum.GetValues<RouteKind>(), RouteName, edge.Route, x => edge.Route = x);
-            else Inspector.Children.Add(new TextBlock { Text = "走线  ·  直角折线", Foreground = GraphPainter.Muted, Margin = new(0,10,0,0) });
-            ChoiceField("起点", Current.Nodes.Where(n => n.Id != edge.To).Select(n => n.Id), NodeName, edge.From,
+                ChoiceField(UiStrings.T("走线"), Enum.GetValues<RouteKind>(), RouteName, edge.Route, x => edge.Route = x);
+            else Inspector.Children.Add(new TextBlock { Text = UiStrings.T("走线  ·  直角折线"), Foreground = GraphPainter.Muted, Margin = new(0,10,0,0) });
+            ChoiceField(UiStrings.T("起点"), Current.Nodes.Where(n => n.Id != edge.To).Select(n => n.Id), NodeName, edge.From,
                 x => { edge.From = x; edge.FromRowId = null; edge.FromSide = Side.Auto; }, rebuild:true);
             PortFields(edge,true);
-            ChoiceField("终点", Current.Nodes.Where(n => n.Id != edge.From).Select(n => n.Id), NodeName, edge.To,
+            ChoiceField(UiStrings.T("终点"), Current.Nodes.Where(n => n.Id != edge.From).Select(n => n.Id), NodeName, edge.To,
                 x => { edge.To = x; edge.ToRowId = null; edge.ToSide = Side.Auto; }, rebuild:true);
             PortFields(edge,false);
-            var dashed = new CheckBox { Content = "虚线", IsChecked = edge.Dashed, Margin = new(0,10,0,0) };
+            var dashed = new CheckBox { Content = UiStrings.T("虚线"), IsChecked = edge.Dashed, Margin = new(0,10,0,0) };
             dashed.Checked += (_,_) => { edge.Dashed = true; Changed(); };
             dashed.Unchecked += (_,_) => { edge.Dashed = false; Changed(); };
             Inspector.Children.Add(dashed);
-            TextField("备注", edge.Notes, 4000, s => edge.Notes = s, multiline:true);
-            AddInspectorButton("交换起点和终点", () => { edge.Reverse(); Changed(recreateInspector: true); });
-            AddInspectorButton("删除关系", DeleteSelection);
+            TextField(UiStrings.T("备注"), edge.Notes, 4000, s => edge.Notes = s, multiline:true);
+            AddInspectorButton(UiStrings.T("交换起点和终点"), () => { edge.Reverse(); Changed(recreateInspector: true); });
+            AddInspectorButton(UiStrings.T("删除关系"), DeleteSelection);
             return;
         }
 
         if (CanvasView.Nodes.Count > 1)
         {
-            InspectorType.Text = "多选";
-            LabelField($"已选 {CanvasView.Nodes.Count} 个节点");
-            AddInspectorButton("删除所选节点", DeleteSelection);
+            InspectorType.Text = UiStrings.T("多选");
+            LabelField(UiStrings.F("已选 {0} 个节点", CanvasView.Nodes.Count));
+            AddInspectorButton(UiStrings.T("删除所选节点"), DeleteSelection);
             return;
         }
 
         if (Current.Nodes.FirstOrDefault(n => CanvasView.Nodes.Contains(n.Id)) is { } node)
         {
-            InspectorType.Text = "节点";
-            _nameEditor = TextField("节点名称", node.Title, 120, s => node.Title = s, fallback:"未命名节点");
-            ChoiceField("类型", node.Interfaces.Count > 0 ? [NodeKind.InterfaceTable] : Enum.GetValues<NodeKind>(),
+            InspectorType.Text = UiStrings.T("节点");
+            _nameEditor = TextField(UiStrings.T("节点名称"), node.Title, 120, s => node.Title = s, fallback:UiStrings.T("未命名节点"));
+            ChoiceField(UiStrings.T("类型"), node.Interfaces.Count > 0 ? [NodeKind.InterfaceTable] : Enum.GetValues<NodeKind>(),
                 GraphPainter.KindName,node.Kind,x => node.Kind = x,rebuild:true);
-            TextField("摘要", node.Detail, 240, s => node.Detail = s);
-            TextField("备注", node.Notes, 4000, s => node.Notes = s, multiline:true);
-            NumberField("宽度", () => node.Width, x => node.Width = x, 92, 1000);
-            NumberField("高度", () => node.Height, x => node.Height = x, 60, 800);
+            TextField(UiStrings.T("摘要"), node.Detail, 240, s => node.Detail = s);
+            TextField(UiStrings.T("备注"), node.Notes, 4000, s => node.Notes = s, multiline:true);
+            NumberField(UiStrings.T("宽度"), () => node.Width, x => node.Width = x, 92, 1000);
+            NumberField(UiStrings.T("高度"), () => node.Height, x => node.Height = x, 60, 800);
             if (node.Kind == NodeKind.InterfaceTable) InterfaceFields(node);
             if (node.ChildPageId.HasValue)
-                AddInspectorButton("进入子图",async () => await EnterChildPage(node));
+                AddInspectorButton(UiStrings.T("进入子图"),async () => await EnterChildPage(node));
             else
-                AddInspectorButton("创建子图",() => CreateChildPage(node));
-            AddInspectorButton("删除节点", DeleteSelection);
+                AddInspectorButton(UiStrings.T("创建子图"),() => CreateChildPage(node));
+            AddInspectorButton(UiStrings.T("删除节点"), DeleteSelection);
             return;
         }
 
         var page = Current;
-        InspectorType.Text = "图页";
-        TextField("项目名称", _session.Document.Title, 120, s => _session.Document.Title = s, fallback:"未命名项目");
-        _nameEditor = TextField("图页名称", page.Title, 120, s => page.Title = s, fallback:"未命名图页");
-        ChoiceField("图页分类", Enum.GetValues<PageKind>(), GraphPainter.PageKindName, page.Kind, x => page.Kind = x);
-        TextField("图页备注", page.Notes, 4000, s => page.Notes = s, multiline:true);
+        InspectorType.Text = UiStrings.T("图页");
+        TextField(UiStrings.T("项目名称"), _session.Document.Title, 120, s => _session.Document.Title = s, fallback:UiStrings.T("未命名项目"));
+        _nameEditor = TextField(UiStrings.T("图页名称"), page.Title, 120, s => page.Title = s, fallback:UiStrings.T("未命名图页"));
+        ChoiceField(UiStrings.T("图页分类"), Enum.GetValues<PageKind>(), GraphPainter.PageKindName, page.Kind, x => page.Kind = x);
+        TextField(UiStrings.T("图页备注"), page.Notes, 4000, s => page.Notes = s, multiline:true);
     }
 
     private string NodeName(Guid id) => Current.Nodes.First(x => x.Id == id).Title;
 
     private void PortFields(DiagramEdge edge, bool start)
     {
-        var name = start ? "起点" : "终点";
+        var name = start ? UiStrings.T("起点") : UiStrings.T("终点");
         var side = start ? edge.FromSide : edge.ToSide;
         var rowId = start ? edge.FromRowId : edge.ToRowId;
         if (rowId is Guid id)
         {
             var n = Current.Nodes.First(x=>x.Id == (start ? edge.From : edge.To));
-            LabelField($"{name}接口 · {n.Interfaces.First(p=>p.Id == id).Name}");
+            LabelField(UiStrings.F("{0}接口 · {1}", name, n.Interfaces.First(p=>p.Id == id).Name));
             return;
         }
         var toggle = new CheckBox
         {
-            Content = "锁定" + name,
-            ToolTip = "锁定后，不会因节点交换位置而换边。",
+            Content = UiStrings.T("锁定") + name,
+            ToolTip = UiStrings.T("锁定后，不会因节点交换位置而换边。"),
             IsChecked = side != Side.Auto,
             Margin = new(0,9,0,0)
         };
@@ -109,10 +109,10 @@ public partial class MainWindow
         toggle.Unchecked += (_,_) => { Set(new(Side.Auto)); Changed(recreateInspector:true); };
         if (side == Side.Auto) return;
         double Offset() => start ? edge.FromOffset : edge.ToOffset;
-        ChoiceField(name+"边", Enum.GetValues<Side>().Where(s=>s!=Side.Auto), SideName,side, x => Set(new(x,Offset())));
-        NumberField(name+"边上位置 (%)", () => Offset()*100,
+        ChoiceField(name+UiStrings.T("边"), Enum.GetValues<Side>().Where(s=>s!=Side.Auto), SideName,side, x => Set(new(x,Offset())));
+        NumberField(name+UiStrings.T("边上位置 (%)"), () => Offset()*100,
             percent => Set(new(start ? edge.FromSide : edge.ToSide,percent/100)),0,100,
-            "水平边从左到右，垂直边从上到下。");
+            UiStrings.T("水平边从左到右，垂直边从上到下。"));
         void Set(Port p)
         {
             if (start) { edge.FromSide=p.Side; edge.FromOffset=p.Offset; }

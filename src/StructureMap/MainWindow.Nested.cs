@@ -36,7 +36,7 @@ public partial class MainWindow
             path.Add(p.Value.Page.Title);
         path.Reverse();
         PageTitle.ToolTip = string.Join(" › ",path);
-        ParentPageButton.ToolTip = $"返回 {parent.Value.Page.Title}";
+        ParentPageButton.ToolTip = UiStrings.F("返回 {0}", parent.Value.Page.Title);
     }
 
     private void ParentPageClick(object sender,RoutedEventArgs e)

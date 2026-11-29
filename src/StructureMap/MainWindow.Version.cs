@@ -10,18 +10,19 @@ public partial class MainWindow
 {
     internal static string BuildVersion { get; } = typeof(MainWindow).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ??
-        typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "未编号";
+        typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? UiStrings.T("未编号");
 
     private void ShowVersionClick(object sender,RoutedEventArgs e)
     {
-        using var source = typeof(MainWindow).Assembly.GetManifestResourceStream("StructureMap.ChangeLog.md");
+        var resource = UiStrings.Language switch { "en-US"=>"StructureMap.ChangeLog.en.md", "ja-JP"=>"StructureMap.ChangeLog.ja.md", _=>"StructureMap.ChangeLog.md" };
+        using var source = typeof(MainWindow).Assembly.GetManifestResourceStream(resource);
         using var reader = source is null ? null : new StreamReader(source);
-        var notes = reader?.ReadToEnd() ?? "此版本没有更新记录。";
+        var notes = reader?.ReadToEnd() ?? UiStrings.T("此版本没有更新记录。");
         var text = new TextBlock { Text=notes,TextWrapping=TextWrapping.Wrap,Padding=new(22,17,22,22),
-            FontFamily=new FontFamily("Microsoft YaHei UI, Segoe UI"),FontSize=13 };
+            FontFamily=UiLanguage.Font,FontSize=13 };
         var dialog = new Window
         {
-            Owner=this, Title=$"StructureMap v{BuildVersion} · 版本记录",
+            Owner=this, Title=UiStrings.F("StructureMap v{0} · 版本记录", BuildVersion),
             WindowStartupLocation=WindowStartupLocation.CenterOwner, Width=620, Height=420,
             Content=new ScrollViewer { Content=text, VerticalScrollBarVisibility=ScrollBarVisibility.Auto }
         };

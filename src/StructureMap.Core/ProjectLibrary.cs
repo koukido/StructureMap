@@ -20,7 +20,7 @@ public sealed class ProjectLibrary(string applicationDirectory)
     public string Save(DiagramDocument project, string? current = null)
     {
         Directory.CreateDirectory(Root);
-        if (current is not null && !Manages(current)) throw new InvalidOperationException("不能覆盖项目库以外的文件。");
+        if (current is not null && !Manages(current)) throw new InvalidOperationException(L10n.T("不能覆盖项目库以外的文件。"));
         var path = current ?? Path.Combine(Root,$"{SafeSegment(project.Title)}-{Guid.NewGuid():N}.structmap");
         DocumentFile.Write(path,project);
         return path;
@@ -37,14 +37,14 @@ public sealed class ProjectLibrary(string applicationDirectory)
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
                     System.Text.Json.JsonException or InvalidDataException)
                 {
-                    return new StoredProject(path,"无法读取 · "+Path.GetFileNameWithoutExtension(path),time);
+                    return new StoredProject(path,L10n.T("无法读取")+" · "+Path.GetFileNameWithoutExtension(path),time);
                 }
             }).OrderByDescending(x=>x.SavedAt).ThenBy(x=>x.Title,StringComparer.CurrentCulture).ToArray();
     }
 
     public void Delete(string path)
     {
-        if (!Manages(path)) throw new InvalidOperationException("不能删除项目库以外的文件。");
+        if (!Manages(path)) throw new InvalidOperationException(L10n.T("不能删除项目库以外的文件。"));
         File.Delete(path);
     }
 

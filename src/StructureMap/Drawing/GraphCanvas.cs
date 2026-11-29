@@ -213,7 +213,7 @@ public sealed partial class GraphCanvas : FrameworkElement
             if (Page.Nodes.Count == 0)
             {
                 dc.Pop();
-                var text = GraphPainter.Text("空画布",16,GraphPainter.Muted,dpi,160,true);
+                var text = GraphPainter.Text(UiStrings.T("空画布"),16,GraphPainter.Muted,dpi,160,true);
                 dc.DrawText(text,new Point(CenterScreen.X - text.Width/2,CenterScreen.Y - text.Height/2));
             }
             else dc.Pop();
@@ -319,12 +319,12 @@ public sealed partial class GraphCanvas : FrameworkElement
 
     private DiagramNode MakeNode(Pt world,NodeKind kind)
     {
-        var n = new DiagramNode { Kind=kind, Title=kind == NodeKind.Junction ? "分流点" : "新"+GraphPainter.KindName(kind) };
+        var n = new DiagramNode { Kind=kind, Title=kind == NodeKind.Junction ? UiStrings.T("分流点") : UiStrings.T("新")+GraphPainter.KindName(kind) };
         if (kind == NodeKind.InterfaceTable)
         {
             n.Width = 290;
-            n.Interfaces.Add(new() { Name = "输入 1", Direction = InterfaceDirection.Input });
-            n.Interfaces.Add(new() { Name = "输出 1", Direction = InterfaceDirection.Output });
+            n.Interfaces.Add(new() { Name = UiStrings.T("输入 1"), Direction = InterfaceDirection.Input });
+            n.Interfaces.Add(new() { Name = UiStrings.T("输出 1"), Direction = InterfaceDirection.Output });
         }
         n.X = GridPosition(world.X-n.Bounds.Width*.5);
         n.Y = GridPosition(world.Y-n.Bounds.Height*.5);

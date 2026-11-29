@@ -59,7 +59,7 @@ internal sealed class GpuCanvasHost : HwndHost
             _painter?.Dispose();
             _painter = null;
             _ready = false;
-            Status?.Invoke("GPU 不可用",ex.Message);
+            Status?.Invoke(UiStrings.T("GPU 不可用"),ex.Message);
             if (_retry) { _retry = false; RequestFrame(); }
         }
     }

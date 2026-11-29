@@ -15,7 +15,7 @@ internal static class BlenderDemo
     internal static DiagramDocument Blank(string engine)
     {
         var sheet = engine == "Cycles" ? BlenderPipelines.Cycles : BlenderPipelines.Eevee;
-        return new() { Title = $"Blender · {engine} 技术管线", Pages = [new() { Title = sheet.Title, Notes = sheet.Notes }] };
+        return new() { Title = UiStrings.F("Blender · {0} 技术管线", engine), Pages = [new() { Title = sheet.Title, Notes = sheet.Notes }] };
     }
 
     internal static Plan Build(IReadOnlyList<Guid> pages)
@@ -118,7 +118,7 @@ internal static class BlenderDemo
                 var answer = await LivePipe.Send(pid,request,token);
                 if (answer.Ok) return (JsonElement)answer.Result!;
                 if (retry >= 60 || answer.Error?.StartsWith("用户正在",StringComparison.Ordinal) != true)
-                    throw new InvalidOperationException(answer.Error ?? "本机协作连接失败。");
+                    throw new InvalidOperationException(answer.Error ?? UiStrings.T("本机协作连接失败。"));
                 await Task.Delay(700,token);
             }
         }
@@ -129,7 +129,7 @@ internal static class BlenderDemo
                 w.GetProperty("title").GetString() == Blank(engine).Title &&
                 w.GetProperty("pages")[0].GetProperty("nodes").GetInt32() == 0);
             if (matching.ValueKind != JsonValueKind.Object)
-                throw new InvalidOperationException("请打开新的两张空白演示图；现有图页未被覆盖。");
+                throw new InvalidOperationException(UiStrings.T("请打开新的两张空白演示图；现有图页未被覆盖。"));
             return (Document:matching.GetProperty("documentId").GetGuid(),Page:matching.GetProperty("pageId").GetGuid(),
                 Revision:matching.GetProperty("revision").GetInt64());
         }).ToArray();
@@ -148,7 +148,7 @@ internal static class BlenderDemo
                 var result = await Send(edit);
                 targets[step.Side] = (t.Document,t.Page,result.GetProperty("revision").GetInt64());
                 if (result.TryGetProperty("presented",out var shown) && shown.ValueKind == JsonValueKind.False)
-                    throw new InvalidOperationException("上一笔尚未完整显示，已停住；不会跳到最后。");
+                    throw new InvalidOperationException(UiStrings.T("上一笔尚未完整显示，已停住；不会跳到最后。"));
             }
         }
     }

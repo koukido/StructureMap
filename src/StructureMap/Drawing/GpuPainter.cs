@@ -164,7 +164,7 @@ internal sealed class GpuPainter : IDisposable
         Round(t,new(r.X+8,r.Y+12,3,r.Height-24),1.5f,color,null,0);
         Label(t,GraphPainter.KindName(n.Kind),new(r.X+19,r.Y+8),10,r.Width-38,color,true);
         if (n.ChildPageId.HasValue)
-            Label(t,"子图 ›",new(r.Right-47,r.Y+8),10,42,GraphPainter.Accent,true);
+            Label(t,UiStrings.T("子图 ›"),new(r.Right-47,r.Y+8),10,42,GraphPainter.Accent,true);
         Label(t,n.Title,new(r.X+19,r.Y+24),16,r.Width-41,GraphPainter.Ink,true);
         if (r.Height >= 69)
             Label(t,n.Detail,new(r.X+19,r.Y+50),11.5f,r.Width-35,GraphPainter.Muted);
@@ -278,8 +278,8 @@ internal sealed class GpuPainter : IDisposable
         if (_layouts.Count >= 1024) ClearLayouts();
         if (!_formats.TryGetValue((size,bold),out var format))
         {
-            format = _textFactory.CreateTextFormat("Microsoft YaHei UI",null,
-                bold ? FontWeight.SemiBold : FontWeight.Normal,FontStyle.Normal,FontStretch.Normal,size,"zh-CN");
+            format = _textFactory.CreateTextFormat(UiLanguage.FontName,null,
+                bold ? FontWeight.SemiBold : FontWeight.Normal,FontStyle.Normal,FontStretch.Normal,size,UiStrings.Language);
             format.WordWrapping = WordWrapping.NoWrap;
             using var ellipsis = _textFactory.CreateEllipsisTrimmingSign(format);
             format.SetTrimming(new Trimming { Granularity = TrimmingGranularity.Character },ellipsis);

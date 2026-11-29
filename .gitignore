@@ -10,6 +10,7 @@ artifacts/
 *.structmap
 *.tmp
 *.userprefs
+StructureMap.language
 /可运行版本/
 /独立启动版/
 /验收记录/

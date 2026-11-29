@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>StructureMap</RootNamespace>
     <AssemblyName>StructureMap</AssemblyName>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
@@ -15,5 +15,7 @@
     <ProjectReference Include="../StructureMap.Core/StructureMap.Core.csproj" />
     <PackageReference Include="Vortice.Direct2D1" Version="3.8.3" />
     <EmbeddedResource Include="../../CHANGELOG.md" LogicalName="StructureMap.ChangeLog.md" />
+    <EmbeddedResource Include="../../docs/ReleaseNotes.en.md" LogicalName="StructureMap.ChangeLog.en.md" />
+    <EmbeddedResource Include="../../docs/ReleaseNotes.ja.md" LogicalName="StructureMap.ChangeLog.ja.md" />
   </ItemGroup>
 </Project>

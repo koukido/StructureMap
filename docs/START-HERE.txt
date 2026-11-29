@@ -1,0 +1,13 @@
+StructureMap 0.3.0 — Windows x64
+
+Extract all files together, then double-click StructureMap.exe.
+ZIP全体を展開してから、StructureMap.exeをダブルクリックしてください。
+请完整解压 ZIP，再双击 StructureMap.exe。
+
+English:   docs\GettingStarted.en.md
+日本語:    docs\はじめに.md
+简体中文:  docs\快速入门.md
+
+Language selector: project library or the A/文 button in the editor.
+言語：プロジェクトライブラリ、またはエディターの A/文。
+语言：项目库，或编辑器右上角的 A/文。

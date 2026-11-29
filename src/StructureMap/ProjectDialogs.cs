@@ -17,41 +17,51 @@ internal sealed class ProjectPicker : Window
     private readonly Button _delete;
     public DiagramDocument? Document { get; private set; }
     public string? SavedPath { get; private set; }
+    internal bool LanguageChanged { get; private set; }
 
-    public ProjectPicker(ProjectLibrary library, string? active = null)
+    public ProjectPicker(ProjectLibrary library, string? active = null, bool reloadLanguage = false)
     {
         _library = library;
         _active = active;
-        Title = "项目库";
+        Title = UiStrings.T("项目库");
         Width = 590;
         Height = 410;
         MinWidth = 500;
         MinHeight = 340;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        FontFamily = new("Microsoft YaHei UI, Segoe UI");
+        FontFamily = UiLanguage.Font;
         Background = GraphPainter.ColorOf("#F5F7FA");
         var panel = new DockPanel { Margin=new(20) };
         var top = new StackPanel();
-        top.Children.Add(new TextBlock { Text="项目库",FontSize=21,FontWeight=FontWeights.SemiBold });
+        var heading=new DockPanel();
+        var language=new Button { Content=UiStrings.T("语言"),Margin=new(8,0,0,0) };
+        language.Click+=(_,_)=>UiLanguage.ShowMenu(language,this,reloadLanguage ? _ =>
+        {
+            LanguageChanged=true;
+            DialogResult=false;
+        } : null);
+        DockPanel.SetDock(language,Dock.Right);
+        heading.Children.Add(language);
+        heading.Children.Add(new TextBlock { Text=UiStrings.T("项目库"),FontSize=21,FontWeight=FontWeights.SemiBold });
+        top.Children.Add(heading);
         top.Children.Add(new TextBlock { Text=library.Root,TextTrimming=TextTrimming.CharacterEllipsis,
             ToolTip=library.Root, Foreground=GraphPainter.Muted, Margin=new(0,6,0,13) });
         top.Children.Add(_message);
         DockPanel.SetDock(top,Dock.Top);
         panel.Children.Add(top);
 
-        var commands = new DockPanel { Margin=new(0,14,0,0), LastChildFill=false };
+        var commands = new WrapPanel { Margin=new(0,14,0,0) };
         DockPanel.SetDock(commands,Dock.Bottom);
-        commands.Children.Add(DialogUi.Button("新建项目",() => Choose(DiagramDocument.Empty(),null)));
-        commands.Children.Add(DialogUi.Button("查看示例",() => Choose(Sample.Create(),null)));
-        commands.Children.Add(DialogUi.Button("导入文件",Import));
-        _delete = DialogUi.Button("删除",Delete);
+        commands.Children.Add(DialogUi.Button(UiStrings.T("新建项目"),() => Choose(DiagramDocument.Empty(),null)));
+        commands.Children.Add(DialogUi.Button(UiStrings.T("查看示例"),() => Choose(Sample.Create(),null)));
+        commands.Children.Add(DialogUi.Button(UiStrings.T("导入文件"),Import));
+        _delete = DialogUi.Button(UiStrings.T("删除"),Delete);
         commands.Children.Add(_delete);
-        _open = DialogUi.Button("打开",Open);
+        _open = DialogUi.Button(UiStrings.T("打开"),Open);
         _open.IsDefault = true;
-        DockPanel.SetDock(_open,Dock.Right);
         commands.Children.Add(_open);
         panel.Children.Add(commands);
-        AutomationProperties.SetName(_list,"最近保存的项目");
+        AutomationProperties.SetName(_list,UiStrings.T("最近保存的项目"));
         _list.SelectionChanged += (_,_) => UpdateCommands();
         _list.MouseDoubleClick += (_,e) => { if (ItemsControl.ContainerFromElement(_list,e.OriginalSource as DependencyObject) is ListBoxItem) Open(); };
         panel.Children.Add(_list);
@@ -68,7 +78,7 @@ internal sealed class ProjectPicker : Window
         {
             var list = _library.List();
             _list.ItemsSource = list;
-            _message.Text = list.Count==0 ? "还没有保存的项目" : "最近保存";
+            _message.Text = list.Count==0 ? UiStrings.T("还没有保存的项目") : UiStrings.T("最近保存");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _message.Text=e.Message; }
         UpdateCommands();
@@ -87,8 +97,8 @@ internal sealed class ProjectPicker : Window
     private void Open() { if (Selected is { } project) Read(project.Path,true); }
     private void Import()
     {
-        var dialog = new OpenFileDialog { Title="导入结构图项目",CheckFileExists=true,
-            Filter="结构图项目 (*.structmap;*.json)|*.structmap;*.json" };
+        var dialog = new OpenFileDialog { Title=UiStrings.T("导入结构图项目"),CheckFileExists=true,
+            Filter=UiStrings.T("结构图项目 (*.structmap;*.json)|*.structmap;*.json") };
         if (dialog.ShowDialog(this)==true) Read(dialog.FileName,false);
     }
     private void Read(string path,bool managed)
@@ -100,8 +110,8 @@ internal sealed class ProjectPicker : Window
     private void Delete()
     {
         if (Selected is not { } entry || IsOpenProject(entry)) return;
-        if (MessageBox.Show(this,$"确定从项目库永久删除「{entry.Title}」吗？\n\n{entry.Path}",
-            "删除项目",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
+        if (MessageBox.Show(this,UiStrings.F("确定从项目库永久删除「{0}」吗？\n\n{1}", entry.Title, entry.Path),
+            UiStrings.T("删除项目"),MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
         try { _library.Delete(entry.Path); Reload(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
         { DialogUi.Error(this,e.Message); }
@@ -111,24 +121,24 @@ internal sealed class ProjectPicker : Window
 internal sealed class ExportPicker : Window
 {
     private readonly List<(DiagramPage Page, CheckBox Check)> _pages = [];
-    private readonly CheckBox _png = new() { Content="当前画面 PNG",IsChecked=true,Margin=new(0,0,14,7) };
-    private readonly CheckBox _svg = new() { Content="当前画面 SVG",Margin=new(0,0,14,7) };
+    private readonly CheckBox _png = new() { Content=UiStrings.T("当前画面 PNG"),IsChecked=true,Margin=new(0,0,14,7) };
+    private readonly CheckBox _svg = new() { Content=UiStrings.T("当前画面 SVG"),Margin=new(0,0,14,7) };
     private readonly CheckBox _json = new() { Content="JSON",Margin=new(0,0,18,0) };
-    private readonly CheckBox _discussion = new() { Content="AI 讨论资料（Markdown）",Margin=new(0,0,12,7) };
+    private readonly CheckBox _discussion = new() { Content=UiStrings.T("AI 讨论资料（Markdown）"),Margin=new(0,0,12,7) };
     private readonly Button _confirm;
     public ExportFormats Formats { get; private set; }
     public Guid[] Pages { get; private set; } = [];
 
     public ExportPicker(DiagramDocument document, Guid current, string destination)
     {
-        Title="批量导出";
+        Title=UiStrings.T("批量导出");
         Width=510; Height=470; MinWidth=460; MinHeight=380;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        FontFamily=new("Microsoft YaHei UI, Segoe UI");
+        FontFamily=UiLanguage.Font;
         Background=GraphPainter.ColorOf("#F5F7FA");
         var panel=new DockPanel { Margin=new(20) };
         var header=new StackPanel();
-        header.Children.Add(new TextBlock { Text="导出格式",FontWeight=FontWeights.SemiBold,FontSize=16 });
+        header.Children.Add(new TextBlock { Text=UiStrings.T("导出格式"),FontWeight=FontWeights.SemiBold,FontSize=16 });
         var formats=new WrapPanel { Margin=new(0,12,0,4) };
         foreach (var box in new[] { _png,_svg,_discussion,_json })
         {
@@ -141,13 +151,13 @@ internal sealed class ExportPicker : Window
             Update();
         };
         header.Children.Add(formats);
-        header.Children.Add(new TextBlock { Text="AI 资料包含完整子图；下方图页选择只用于 JSON。",Foreground=GraphPainter.Muted,
+        header.Children.Add(new TextBlock { Text=UiStrings.T("AI 资料包含完整子图；下方图页选择只用于 JSON。"),Foreground=GraphPainter.Muted,
             TextWrapping=TextWrapping.Wrap,Margin=new(0,0,0,10) });
-        header.Children.Add(new TextBlock { Text="JSON 图页",FontWeight=FontWeights.SemiBold,FontSize=16 });
+        header.Children.Add(new TextBlock { Text=UiStrings.T("JSON 图页"),FontWeight=FontWeights.SemiBold,FontSize=16 });
         var select=new StackPanel { Orientation=Orientation.Horizontal,Margin=new(0,8,0,8) };
-        select.Children.Add(DialogUi.Button("当前页",()=>Select(p=>p.Id==current)));
-        select.Children.Add(DialogUi.Button("全部图页",()=>Select(_=>true)));
-        select.Children.Add(DialogUi.Button("清除选择",()=>Select(_=>false)));
+        select.Children.Add(DialogUi.Button(UiStrings.T("当前页"),()=>Select(p=>p.Id==current)));
+        select.Children.Add(DialogUi.Button(UiStrings.T("全部图页"),()=>Select(_=>true)));
+        select.Children.Add(DialogUi.Button(UiStrings.T("清除选择"),()=>Select(_=>false)));
         header.Children.Add(select);
         DockPanel.SetDock(header,Dock.Top);
         panel.Children.Add(header);
@@ -156,10 +166,10 @@ internal sealed class ExportPicker : Window
         footer.Children.Add(new TextBlock { Text=destination,ToolTip=destination,
             TextTrimming=TextTrimming.CharacterEllipsis,Foreground=GraphPainter.Muted,Margin=new(0,0,0,9) });
         var actions = new StackPanel { Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right };
-        var cancel = DialogUi.Button("取消",()=>DialogResult=false);
+        var cancel = DialogUi.Button(UiStrings.T("取消"),()=>DialogResult=false);
         cancel.IsCancel=true;
         actions.Children.Add(cancel);
-        _confirm=DialogUi.Button("导出",Confirm);
+        _confirm=DialogUi.Button(UiStrings.T("导出"),Confirm);
         _confirm.IsDefault=true;
         actions.Children.Add(_confirm);
         footer.Children.Add(actions);
@@ -209,5 +219,5 @@ internal static class DialogUi
     }
 
     public static void Error(Window owner,string error) =>
-        MessageBox.Show(owner,error,"操作未完成",MessageBoxButton.OK,MessageBoxImage.Warning);
+        MessageBox.Show(owner,error,UiStrings.T("操作未完成"),MessageBoxButton.OK,MessageBoxImage.Warning);
 }

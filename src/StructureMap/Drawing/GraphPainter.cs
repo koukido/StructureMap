@@ -23,8 +23,15 @@ internal static class GraphPainter
     internal static readonly Brush SharedInk = ColorOf("#42536A");
     private static readonly Brush Frame = ColorOf("#C7D4DD");
     private static readonly Brush Selection = ColorOf("#E4F4F0");
-    private static readonly Typeface Font = new(new FontFamily("Microsoft YaHei UI, Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-    private static readonly Typeface Strong = new(new FontFamily("Microsoft YaHei UI, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+    private static readonly Dictionary<(string Face,bool Bold),Typeface> Fonts=new();
+    private static Typeface Face(bool bold)
+    {
+        var key=(UiLanguage.FontName,bold);
+        if(!Fonts.TryGetValue(key,out var result))
+            Fonts.Add(key,result=new Typeface(new FontFamily(key.Item1),FontStyles.Normal,
+                bold?FontWeights.SemiBold:FontWeights.Normal,FontStretches.Normal));
+        return result;
+    }
     private static readonly Brush[] Colors = [ColorOf("#087D70"), ColorOf("#3265A4"), ColorOf("#8B572A"), ColorOf("#59518E"), ColorOf("#587133"), ColorOf("#884A91"), ColorOf("#496076")];
     private static readonly Brush[] Tints = [ColorOf("#E3F3EF"), ColorOf("#E8F0FA"), ColorOf("#F8EFE4"), ColorOf("#EFEDF8"), ColorOf("#EDF3E6"), ColorOf("#F7ECF9"), ColorOf("#E9EFF6")];
     private static readonly Brush[] LineColors = [ColorOf("#176AA1"),ColorOf("#087E74"),ColorOf("#8652A4"),ColorOf("#A15C13"),
@@ -42,14 +49,14 @@ internal static class GraphPainter
     public static Brush NodeTint(NodeKind k) => Tints[(int)k];
     public static string KindName(NodeKind k) => k switch
     {
-        NodeKind.Resource => "资源", NodeKind.Storage => "存储", NodeKind.Device => "设备", NodeKind.Note => "概念",
-        NodeKind.InterfaceTable => "接口表", NodeKind.Junction => "分流点", _ => "模块"
+        NodeKind.Resource => UiStrings.T("资源"), NodeKind.Storage => UiStrings.T("存储"), NodeKind.Device => UiStrings.T("设备"), NodeKind.Note => UiStrings.T("概念"),
+        NodeKind.InterfaceTable => UiStrings.T("接口表"), NodeKind.Junction => UiStrings.T("分流点"), _ => UiStrings.T("模块")
     };
     internal static string InterfaceLabel(InterfaceDirection dir) => dir switch
-    { InterfaceDirection.Input=>"输入", InterfaceDirection.Output=>"输出", _=>"双向" };
+    { InterfaceDirection.Input=>UiStrings.T("输入"), InterfaceDirection.Output=>UiStrings.T("输出"), _=>UiStrings.T("双向") };
     public static string PageKindName(PageKind k) => k switch
     {
-        PageKind.Physical => "物理", PageKind.MindMap => "脑图", PageKind.Free => "通用", _ => "逻辑"
+        PageKind.Physical => UiStrings.T("物理"), PageKind.MindMap => UiStrings.T("脑图"), PageKind.Free => UiStrings.T("通用"), _ => UiStrings.T("逻辑")
     };
 
     public static Point W(Pt p) => new(p.X, p.Y);
@@ -188,8 +195,8 @@ internal static class GraphPainter
         string.IsNullOrWhiteSpace(edge.Label) ? edge.Medium : edge.Label + " · " + edge.Medium;
 
     public static FormattedText Text(string value, double size, Brush brush, double dpi, double width, bool bold = false)
-        => new(value.Replace('\r',' ').Replace('\n',' '), CultureInfo.GetCultureInfo("zh-CN"), FlowDirection.LeftToRight,
-               bold ? Strong : Font, size, brush, dpi)
+        => new(value.Replace('\r',' ').Replace('\n',' '), CultureInfo.GetCultureInfo(UiStrings.Language), FlowDirection.LeftToRight,
+               Face(bold), size, brush, dpi)
         { MaxTextWidth = Math.Max(1, width), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
 
     public static void Node(DrawingContext dc, DiagramNode node, bool selected, bool hovered, bool ports, double dpi)
@@ -206,7 +213,7 @@ internal static class GraphPainter
         var kind = Text(KindName(node.Kind), 10, accent, dpi, r.Width-38, true);
         dc.DrawText(kind, new(r.X+19,r.Y+8));
         if (node.ChildPageId.HasValue)
-            dc.DrawText(Text("子图 ›",10,Accent,dpi,43,true),new(r.Right-46,r.Y+8));
+            dc.DrawText(Text(UiStrings.T("子图 ›"),10,Accent,dpi,43,true),new(r.Right-46,r.Y+8));
         dc.DrawText(Text(node.Title, 16, Ink, dpi, r.Width-41, true), new(r.X+19,r.Y+24));
         if (node.Height >= 69 && !string.IsNullOrWhiteSpace(node.Detail))
             dc.DrawText(Text(node.Detail, 11.5, Muted, dpi, r.Width-35), new(r.X+19,r.Y+50));

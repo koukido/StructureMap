@@ -10,6 +10,45 @@ namespace StructureMap;
 
 internal static class Verification
 {
+    public static void VerifyLanguage(string locale,string output)
+    {
+        Require(UiStrings.Language==locale,$"Expected {locale}, got {UiStrings.Language}.");
+        var expected=locale switch
+        {
+            "en-US"=>("Project library","Language","Asset loading and rendering","New Port table","### Connections"),
+            "ja-JP"=>("プロジェクトライブラリ","言語","リソースの読み込みと描画","ポート表を新規作成","### 接続一覧"),
+            "zh-CN"=>("项目库","语言","资源加载与渲染","新建接口表","### 连线清单"),
+            _=>throw new ArgumentException(locale)
+        };
+        Directory.CreateDirectory(output);
+        var picker=new ProjectPicker(new ProjectLibrary(output),reloadLanguage:true);
+        Require(picker.Title==expected.Item1,"Project picker is not localized.");
+        var window=new MainWindow(confirmClose:false);
+        Layout(window);
+        var canvas=window.CanvasView;
+        Require(window.LanguageButton.ToolTip as string==expected.Item2,"XAML language control is not localized.");
+        var sample=Sample.Create();
+        Require(sample.Title==expected.Item3,"The built-in sample is not localized.");
+        var menu=canvas.BuildCanvasMenu(canvas.ToScreen(new(1920,950)));
+        Require(menu?.Items.OfType<MenuItem>().Any(item=>Equals(item.Header,expected.Item4))==true,"The canvas creation menu is not localized.");
+        var fixedTitle="既存の名前 · 中文 · user's title";
+        sample.Title=fixedTitle;
+        sample.Pages[0].Nodes[0].Notes="User text is unchanged: 用户内容 / 日本語";
+        var saved=Path.Combine(output,"roundtrip.structmap");
+        DocumentFile.Write(saved,sample);
+        var roundtrip=DocumentFile.Read(saved);
+        Require(roundtrip.Title==fixedTitle && roundtrip.Pages[0].Nodes[0].Notes==sample.Pages[0].Nodes[0].Notes,
+            "Changing UI language altered authored text.");
+        string export=DiscussionExport.Build(roundtrip);
+        Require(export.Contains(expected.Item5,StringComparison.Ordinal) && export.Contains("flowchart TD",StringComparison.Ordinal),
+            "Discussion export headings or diagram are missing.");
+        File.WriteAllText(Path.Combine(output,"Discussion.md"),export);
+        var view=new RenderTargetBitmap(1440,840,96,96,PixelFormats.Pbgra32);
+        view.Render(window.Surface);
+        DiagramExport.SavePng(Path.Combine(output,"localized.png"),view);
+        File.WriteAllText(Path.Combine(output,"language.txt"),$"PASS {locale}: picker, XAML, context menu, sample, Markdown, document round trip; StructureMap {MainWindow.BuildVersion}");
+    }
+
     public static void Run(string output)
     {
         Directory.CreateDirectory(output);

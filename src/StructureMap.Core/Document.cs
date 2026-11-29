@@ -10,17 +10,17 @@ public enum Side { Auto, Left, Top, Right, Bottom }
 public sealed class DiagramDocument
 {
     public int SchemaVersion { get; set; } = 1;
-    public string Title { get; set; } = "未命名项目";
+    public string Title { get; set; } = L10n.T("未命名项目");
     public List<DiagramPage> Pages { get; set; } = [];
 
-    public static DiagramDocument Empty() => new() { Pages = [new() { Title = "逻辑构成", Kind = PageKind.Logical }] };
+    public static DiagramDocument Empty() => new() { Pages = [new() { Title = L10n.T("逻辑构成"), Kind = PageKind.Logical }] };
 
     public DiagramPage AddChild(DiagramPage parent,Guid nodeId,Guid childId,string title,string notes = "")
     {
         var node = Pages.Contains(parent) ? parent.Nodes.FirstOrDefault(n => n.Id == nodeId) : null;
         if (node is null || node.ChildPageId.HasValue || childId == Guid.Empty || Pages.Count >= 128 ||
             Pages.Any(p => p.Id == childId) || string.IsNullOrWhiteSpace(title) || title.Length > 120 || notes.Length > 4000)
-            throw new ArgumentException("不能创建子图：图页或节点不存在、图页 ID 重复、已绑定子图或超出限制。");
+            throw new ArgumentException(L10n.T("不能创建子图：图页或节点不存在、图页 ID 重复、已绑定子图或超出限制。"));
         var child = new DiagramPage { Id = childId, Title = title, Notes = notes, Kind = PageKind.Logical };
         Pages.Add(child);
         node.ChildPageId = child.Id;
@@ -39,7 +39,7 @@ public sealed class DiagramDocument
 public sealed class DiagramPage
 {
     public Guid Id { get; init; } = Guid.NewGuid();
-    public string Title { get; set; } = "新图页";
+    public string Title { get; set; } = L10n.T("新图页");
     public string Notes { get; set; } = "";
     public PageKind Kind { get; set; }
     public List<DiagramNode> Nodes { get; set; } = [];
@@ -48,7 +48,7 @@ public sealed class DiagramPage
     public DiagramEdge Connect(Guid from, Guid to, Side fromSide = Side.Auto, Side toSide = Side.Auto)
     {
         if (from == to || !Nodes.Any(n => n.Id == from) || !Nodes.Any(n => n.Id == to))
-            throw new ArgumentException("连接需要两个不同且存在的节点。");
+            throw new ArgumentException(L10n.T("连接需要两个不同且存在的节点。"));
         var edge = new DiagramEdge { From = from, To = to, FromSide = fromSide, ToSide = toSide };
         Edges.Add(edge);
         return edge;
@@ -80,8 +80,8 @@ public sealed class DiagramPage
         if (original is null || nodeId == Guid.Empty || secondId == Guid.Empty || Nodes.Any(n=>n.Id == nodeId) ||
             Edges.Any(e=>e.Id == secondId) || Nodes.Count >= 5000 || Edges.Count >= 12000 ||
             !double.IsFinite(at.X) || !double.IsFinite(at.Y) || Math.Abs(at.X)>999980 || Math.Abs(at.Y)>999980)
-            throw new ArgumentException("无法在线上创建分流点；请检查连线、坐标和 ID。");
-        var joint = new DiagramNode { Id=nodeId, Kind=NodeKind.Junction, Title="分流点", X=at.X-9, Y=at.Y-9 };
+            throw new ArgumentException(L10n.T("无法在线上创建分流点；请检查连线、坐标和 ID。"));
+        var joint = new DiagramNode { Id=nodeId, Kind=NodeKind.Junction, Title=L10n.T("分流点"), X=at.X-9, Y=at.Y-9 };
         var tail = new DiagramEdge { Id=secondId, From=nodeId, To=original.To, ToSide=original.ToSide,
             ToOffset=original.ToOffset, ToRowId=original.ToRowId, Direction=original.Direction, Route=original.Route,
             Dashed=original.Dashed, ColorSlot=original.ColorSlot };
@@ -98,7 +98,7 @@ public sealed class DiagramPage
 public sealed class DiagramNode
 {
     public Guid Id { get; init; } = Guid.NewGuid();
-    public string Title { get; set; } = "新节点";
+    public string Title { get; set; } = L10n.T("新节点");
     public string Detail { get; set; } = "";
     public string Notes { get; set; } = "";
     public NodeKind Kind { get; set; }
@@ -129,7 +129,7 @@ public sealed class DiagramNode
 public sealed class InterfaceRow
 {
     public Guid Id { get; init; } = Guid.NewGuid();
-    public string Name { get; set; } = "接口";
+    public string Name { get; set; } = L10n.T("接口");
     public InterfaceDirection Direction { get; set; }
 }
 

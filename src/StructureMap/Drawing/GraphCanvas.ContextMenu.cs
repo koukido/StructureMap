@@ -56,54 +56,54 @@ public sealed partial class GraphCanvas
         {
             if (!Nodes.Contains(node.Id)) SelectNodes([node.Id]);
             if (_linkFrom is Guid pending && pending != node.Id)
-                Add("接到这里",()=>Link(node,hit.Port),page.Edges.Count<12000);
-            Add(hit.Port.RowId.HasValue ? "从这个接口连线" : "从这里连线",()=>StartDraft(node,hit.Port,screen),page.Edges.Count<12000);
+                Add(UiStrings.T("接到这里"),()=>Link(node,hit.Port),page.Edges.Count<12000);
+            Add(hit.Port.RowId.HasValue ? UiStrings.T("从这个接口连线") : UiStrings.T("从这里连线"),()=>StartDraft(node,hit.Port,screen),page.Edges.Count<12000);
             if (node.Kind == NodeKind.InterfaceTable)
-                Add("添加接口行",()=> { SelectNodes([node.Id]); AddInterfaceRequested?.Invoke(node); },node.Interfaces.Count<PortLayout.MaxRows);
+                Add(UiStrings.T("添加接口行"),()=> { SelectNodes([node.Id]); AddInterfaceRequested?.Invoke(node); },node.Interfaces.Count<PortLayout.MaxRows);
             if (node.ChildPageId.HasValue)
-                Add("进入子图",()=>EnterChild?.Invoke(node));
+                Add(UiStrings.T("进入子图"),()=>EnterChild?.Invoke(node));
             else if (node.Kind != NodeKind.Junction)
-                Add("创建子图",()=>CreateChildRequested?.Invoke(node));
+                Add(UiStrings.T("创建子图"),()=>CreateChildRequested?.Invoke(node));
             Separate();
-            Add("编辑属性",()=> { SelectNodes([node.Id]); EditPropertiesRequested?.Invoke(); });
-            Add("重命名",()=> { SelectNodes([node.Id]); EditName?.Invoke(); });
-            Add(Nodes.Count>1 ? $"删除选中的 {Nodes.Count} 个节点" : "删除节点",()=>DeleteRequested?.Invoke());
+            Add(UiStrings.T("编辑属性"),()=> { SelectNodes([node.Id]); EditPropertiesRequested?.Invoke(); });
+            Add(UiStrings.T("重命名"),()=> { SelectNodes([node.Id]); EditName?.Invoke(); });
+            Add(Nodes.Count>1 ? UiStrings.F("删除选中的 {0} 个节点", Nodes.Count) : UiStrings.T("删除节点"),()=>DeleteRequested?.Invoke());
             return menu;
         }
 
         if (_linkFrom is null && FindEdge(world) is { } edge)
         {
             SelectEdge(edge.Id);
-            Add("在线上插入分流点",() =>
+            Add(UiStrings.T("在线上插入分流点"),() =>
             {
                 var route=GraphPainter.Routes(page).FirstOrDefault(r=>r.Edge.Id==edge.Id);
                 if (route.Edge is not null) InsertOnEdge(route,world);
             },page.Nodes.Count<5000 && page.Edges.Count<12000);
-            Add("编辑连线",()=>EditPropertiesRequested?.Invoke());
-            Add("删除连线",()=>DeleteRequested?.Invoke());
+            Add(UiStrings.T("编辑连线"),()=>EditPropertiesRequested?.Invoke());
+            Add(UiStrings.T("删除连线"),()=>DeleteRequested?.Invoke());
             return menu;
         }
 
         var connect = _linkFrom.HasValue;
-        if (connect) menu.Items.Add(new MenuItem { Header="在此创建并接线",IsEnabled=false,FontWeight=FontWeights.SemiBold });
+        if (connect) menu.Items.Add(new MenuItem { Header=UiStrings.T("在此创建并接线"),IsEnabled=false,FontWeight=FontWeights.SemiBold });
         NodeKind[] choices = [NodeKind.Process,NodeKind.InterfaceTable,NodeKind.Resource,NodeKind.Storage,
             NodeKind.Device,NodeKind.Note,NodeKind.Junction];
         foreach (var kind in choices)
         {
-            var title = kind==NodeKind.Process ? "节点" : kind==NodeKind.Note ? "备注" : GraphPainter.KindName(kind);
-            Add((connect ? "接入" : "新建")+title,() =>
+            var title = kind==NodeKind.Process ? UiStrings.T("节点") : kind==NodeKind.Note ? UiStrings.T("备注") : GraphPainter.KindName(kind);
+            Add(UiStrings.F(connect ? "接入{0}" : "新建{0}",title),() =>
             {
                 if (connect) AddAndConnect(world,kind);
                 else AddAt(world,kind);
             },page.Nodes.Count<5000 && (!connect || page.Edges.Count<12000));
         }
         Separate();
-        if (connect) Add("取消连线",CancelDraft);
+        if (connect) Add(UiStrings.T("取消连线"),CancelDraft);
         else
         {
-            Add("在此粘贴",()=>PasteRequested?.Invoke(world));
-            Add("新建图页",()=>AddPageRequested?.Invoke());
-            Add("适合画布",()=>FitRequested?.Invoke());
+            Add(UiStrings.T("在此粘贴"),()=>PasteRequested?.Invoke(world));
+            Add(UiStrings.T("新建图页"),()=>AddPageRequested?.Invoke());
+            Add(UiStrings.T("适合画布"),()=>FitRequested?.Invoke());
         }
         return menu;
     }
