@@ -60,10 +60,37 @@ public sealed record EdgePath(Pt[] Points, bool Cubic)
     }
 }
 
-public readonly record struct Port(Side Side, double Offset = .5);
+public readonly record struct Port(Side Side, double Offset = .5, Guid? RowId = null);
+
+public static class PortLayout
+{
+    public const double Header = 72;
+    public const double RowHeight = 27;
+    public const int MaxRows = 24;
+    public static IEnumerable<Port> Rows(DiagramNode node,Box box)
+    {
+        if (node.Kind != NodeKind.InterfaceTable) yield break;
+        for (int i=0;i<node.Interfaces.Count;i++)
+        {
+            var row = node.Interfaces[i];
+            var offset = (Header+(i+.5)*RowHeight)/box.Height;
+            if (row.Direction != InterfaceDirection.Output) yield return new(Side.Left,offset,row.Id);
+            if (row.Direction != InterfaceDirection.Input) yield return new(Side.Right,offset,row.Id);
+        }
+    }
+
+    public static Port Resolve(DiagramNode node,Box box,Guid? row,Side side,double offset)
+    {
+        if (row is Guid rowId)
+            foreach (var port in Rows(node,box))
+                if (port.RowId == rowId && port.Side == side) return port;
+        return new(side,offset);
+    }
+}
 
 public static class Routing
 {
+    public const double PortChannelPitch = 14;
     public static IReadOnlyList<Port> Ports { get; } =
     [
         new(Side.Left), new(Side.Top), new(Side.Right), new(Side.Bottom),
@@ -94,7 +121,29 @@ public static class Routing
         Side.Top => new(0, -1), _ => new(0, 1)
     };
 
-    public static EdgePath Path(Box source, Box target, DiagramEdge edge, int lane = 0)
+    // Reserve the departure rail, arrival rail and cross-gap track together.
+    // Picking only a new horizontal turn leaves both vertical sections on the old rails.
+    public static EdgePath? VerticalPortChannel(Box source,Box target,Port from,Port to,
+        int fromRank,int toRank,int channelCount)
+    {
+        if (from.Side != Side.Right || to.Side != Side.Left || channelCount < 2 ||
+            Math.Min(source.Right,target.Right) <= Math.Max(source.X,target.X)) return null;
+        var downward = source.Bottom <= target.Y;
+        if (!downward && target.Bottom > source.Y) return null;
+        var gapStart = downward ? source.Bottom : target.Bottom;
+        var gapEnd = downward ? target.Y : source.Y;
+        if (gapEnd-gapStart < 16+(channelCount-1)*PortChannelPitch) return null;
+        var gutterY = (gapStart+gapEnd)*.5 +
+            (downward ? 1 : -1)*(fromRank-(channelCount-1)*.5)*PortChannelPitch;
+        var right = Math.Max(source.Right,target.Right)+22+fromRank*PortChannelPitch;
+        var left = Math.Min(source.X,target.X)-22-toRank*PortChannelPitch;
+        var a = Anchor(source,from);
+        var b = Anchor(target,to);
+        return new([a,new(right,a.Y),new(right,gutterY),new(left,gutterY),new(left,b.Y),b],false);
+    }
+
+    public static EdgePath Path(Box source, Box target, DiagramEdge edge, int lane = 0, Port? sourcePort = null, Port? targetPort = null,
+        Func<Pt,Pt,double>? extraCost = null)
     {
         var sideA = edge.FromSide == Side.Auto ? Facing(source, target.Center) : edge.FromSide;
         var sideB = edge.ToSide == Side.Auto ? Facing(target, source.Center) : edge.ToSide;
@@ -103,8 +152,8 @@ public static class Routing
             if (edge.FromSide == Side.Auto) sideA = Side.Right;
             if (edge.ToSide == Side.Auto) sideB = Side.Top;
         }
-        var a = Anchor(source, sideA, edge.FromSide == Side.Auto ? .5 : edge.FromOffset);
-        var b = Anchor(target, sideB, edge.ToSide == Side.Auto ? .5 : edge.ToOffset);
+        var a = Anchor(source, sideA, edge.FromSide == Side.Auto ? .5 : sourcePort?.Offset ?? edge.FromOffset);
+        var b = Anchor(target, sideB, edge.ToSide == Side.Auto ? .5 : targetPort?.Offset ?? edge.ToOffset);
         var na = Normal(sideA);
         var nb = Normal(sideB);
         var route = edge.FromSide != Side.Auto || edge.ToSide != Side.Auto ? RouteKind.Elbow : edge.Route;
@@ -122,7 +171,7 @@ public static class Routing
         var midX = m.X + lane * 19;
         var midY = m.Y + lane * 19;
         var outer = 26 + Math.Abs(lane) * 14;
-        Pt[][] routes =
+        List<Pt[]> routes =
         [
             [p, new(midX, p.Y), new(midX, q.Y), q],
             [p, new(p.X, midY), new(q.X, midY), q],
@@ -131,6 +180,22 @@ public static class Routing
             ViaY(Math.Min(source.Y, target.Y) - outer),
             ViaY(Math.Max(source.Bottom, target.Bottom) + outer)
         ];
+        if (extraCost is not null)
+        {
+            // Candidate corridors at progressively greater distances; ties retain the native route.
+            foreach (var delta in new[] {-14,14,-30,30,-56,56,-94,94})
+            {
+                routes.Add(ViaX(midX+delta));
+                routes.Add(ViaY(midY+delta));
+            }
+            foreach (var delta in new[] {24,58,106,168})
+            {
+                routes.Add(ViaX(Math.Min(source.X,target.X)-outer-delta));
+                routes.Add(ViaX(Math.Max(source.Right,target.Right)+outer+delta));
+                routes.Add(ViaY(Math.Min(source.Y,target.Y)-outer-delta));
+                routes.Add(ViaY(Math.Max(source.Bottom,target.Bottom)+outer+delta));
+            }
+        }
         var best = routes.OrderBy(Score).First();
         var pts = new List<Pt> { a };
         foreach (var n in best.Append(b))
@@ -150,6 +215,7 @@ public static class Routing
                 if (length < .01) continue;
                 score += length + 4;
                 if (Cuts(u,v,source) || Cuts(u,v,target)) score += 100000;
+                if (extraCost is not null) score += extraCost(u,v);
             }
             if (lane != 0 && Math.Abs(p.Y-q.Y) < .01 && points.All(t => Math.Abs(t.Y-p.Y) < .01)) score += 10000;
             if (lane != 0 && Math.Abs(p.X-q.X) < .01 && points.All(t => Math.Abs(t.X-p.X) < .01)) score += 10000;
@@ -157,11 +223,36 @@ public static class Routing
         }
     }
 
-    private static bool Cuts(Pt a, Pt b, Box r)
+    public static bool Cuts(Pt a, Pt b, Box r)
     {
         if (Math.Abs(a.X-b.X) < .01)
             return a.X > r.X && a.X < r.Right && Math.Max(a.Y,b.Y) > r.Y && Math.Min(a.Y,b.Y) < r.Bottom;
         return a.Y > r.Y && a.Y < r.Bottom && Math.Max(a.X,b.X) > r.X && Math.Min(a.X,b.X) < r.Right;
+    }
+
+    public static double AxisOverlap(Pt a,Pt b,Pt c,Pt d,double tolerance=4)
+    {
+        const double flat=.05;
+        if (Math.Abs(a.X-b.X)<flat && Math.Abs(c.X-d.X)<flat && Math.Abs(a.X-c.X)<tolerance)
+            return Math.Max(0,Math.Min(Math.Max(a.Y,b.Y),Math.Max(c.Y,d.Y))-Math.Max(Math.Min(a.Y,b.Y),Math.Min(c.Y,d.Y)));
+        if (Math.Abs(a.Y-b.Y)<flat && Math.Abs(c.Y-d.Y)<flat && Math.Abs(a.Y-c.Y)<tolerance)
+            return Math.Max(0,Math.Min(Math.Max(a.X,b.X),Math.Max(c.X,d.X))-Math.Max(Math.Min(a.X,b.X),Math.Min(c.X,d.X)));
+        return 0;
+    }
+
+    public static Pt ClosestOnPath(EdgePath path,Pt point)
+    {
+        var pts = path.Cubic ? Enumerable.Range(0,41).Select(i=>path.At(i/40d)).ToArray() : path.Points;
+        var best = pts[0];
+        var distance = (point-best).Length;
+        for (int i=1;i<pts.Length;i++)
+        {
+            var a=pts[i-1]; var d=pts[i]-a; var offset=point-a;
+            var t=Math.Clamp((offset.X*d.X+offset.Y*d.Y)/Math.Max(.000001,d.X*d.X+d.Y*d.Y),0,1);
+            var p=a+d*t;
+            if ((p-point).Length is var len && len<distance) { best=p; distance=len; }
+        }
+        return best;
     }
 
     public static double SegmentDistance(Pt p, Pt a, Pt b)

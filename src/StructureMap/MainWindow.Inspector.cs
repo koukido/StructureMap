@@ -21,14 +21,17 @@ public partial class MainWindow
             _nameEditor = TextField("关系名称", edge.Label, 120, s => edge.Label = s);
             TextField("传递方式", edge.Medium, 120, s => edge.Medium = s);
             ChoiceField("方向", Enum.GetValues<Direction>(), DirectionName, edge.Direction, x => edge.Direction = x);
+            string[] colors=["蓝","青","紫","赭","橄榄","玫红","靛","深青"];
+            ChoiceField("线条颜色",Enumerable.Range(0,8).Select(i=>(int?)i).Prepend(null),
+                x=>x is int i ? colors[i] : "自动（按流向）",edge.ColorSlot,x=>edge.ColorSlot=x);
             if (edge.FromSide == Side.Auto && edge.ToSide == Side.Auto)
                 ChoiceField("走线", Enum.GetValues<RouteKind>(), RouteName, edge.Route, x => edge.Route = x);
             else Inspector.Children.Add(new TextBlock { Text = "走线  ·  直角折线", Foreground = GraphPainter.Muted, Margin = new(0,10,0,0) });
             ChoiceField("起点", Current.Nodes.Where(n => n.Id != edge.To).Select(n => n.Id), NodeName, edge.From,
-                x => edge.From = x, rebuild: true);
+                x => { edge.From = x; edge.FromRowId = null; edge.FromSide = Side.Auto; }, rebuild:true);
             PortFields(edge,true);
             ChoiceField("终点", Current.Nodes.Where(n => n.Id != edge.From).Select(n => n.Id), NodeName, edge.To,
-                x => edge.To = x, rebuild: true);
+                x => { edge.To = x; edge.ToRowId = null; edge.ToSide = Side.Auto; }, rebuild:true);
             PortFields(edge,false);
             var dashed = new CheckBox { Content = "虚线", IsChecked = edge.Dashed, Margin = new(0,10,0,0) };
             dashed.Checked += (_,_) => { edge.Dashed = true; Changed(); };
@@ -52,11 +55,17 @@ public partial class MainWindow
         {
             InspectorType.Text = "节点";
             _nameEditor = TextField("节点名称", node.Title, 120, s => node.Title = s, fallback:"未命名节点");
-            ChoiceField("类型", Enum.GetValues<NodeKind>(), GraphPainter.KindName, node.Kind, x => node.Kind = x);
+            ChoiceField("类型", node.Interfaces.Count > 0 ? [NodeKind.InterfaceTable] : Enum.GetValues<NodeKind>(),
+                GraphPainter.KindName,node.Kind,x => node.Kind = x,rebuild:true);
             TextField("摘要", node.Detail, 240, s => node.Detail = s);
             TextField("备注", node.Notes, 4000, s => node.Notes = s, multiline:true);
             NumberField("宽度", () => node.Width, x => node.Width = x, 92, 1000);
             NumberField("高度", () => node.Height, x => node.Height = x, 60, 800);
+            if (node.Kind == NodeKind.InterfaceTable) InterfaceFields(node);
+            if (node.ChildPageId.HasValue)
+                AddInspectorButton("进入子图",async () => await EnterChildPage(node));
+            else
+                AddInspectorButton("创建子图",() => CreateChildPage(node));
             AddInspectorButton("删除节点", DeleteSelection);
             return;
         }
@@ -75,6 +84,13 @@ public partial class MainWindow
     {
         var name = start ? "起点" : "终点";
         var side = start ? edge.FromSide : edge.ToSide;
+        var rowId = start ? edge.FromRowId : edge.ToRowId;
+        if (rowId is Guid id)
+        {
+            var n = Current.Nodes.First(x=>x.Id == (start ? edge.From : edge.To));
+            LabelField($"{name}接口 · {n.Interfaces.First(p=>p.Id == id).Name}");
+            return;
+        }
         var toggle = new CheckBox
         {
             Content = "锁定" + name,

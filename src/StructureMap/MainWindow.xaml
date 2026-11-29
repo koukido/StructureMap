@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:StructureMap"
-        Title="逻辑结构绘图工具" Width="1440" Height="880" MinWidth="1040" MinHeight="650"
+        Title="逻辑结构绘图工具" Width="1440" Height="880" MinWidth="460" MinHeight="490"
         WindowStartupLocation="CenterScreen" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13"
         Foreground="{StaticResource Ink}" Background="#F4F6F8" UseLayoutRounding="True"
         PreviewKeyDown="WindowKeyDown" Closing="WindowClosing">
@@ -36,12 +36,20 @@
     <Grid.RowDefinitions>
       <RowDefinition Height="62"/>
       <RowDefinition Height="54"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
       <RowDefinition Height="*"/>
       <RowDefinition Height="37"/>
     </Grid.RowDefinitions>
     <Border Background="#253644" Padding="20,0,16,0">
       <DockPanel LastChildFill="True" VerticalAlignment="Center">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="LiveButton" Style="{StaticResource HeaderButton}" Width="47" Content="协作"
+                  Click="LiveClick" ToolTip="允许本机协作者编辑当前项目"/>
+          <Button Style="{StaticResource HeaderButton}" Width="47" Content="并排"
+                  Click="CompareClick" ToolTip="用另一个窗口打开不同项目"/>
+          <Button x:Name="PanelButton" Style="{StaticResource HeaderButton}" Width="47" Content="属性"
+                  Click="ToggleCompactPanels" ToolTip="窄窗中显示或收起节点属性" Visibility="Collapsed"/>
           <Button x:Name="NewButton" Style="{StaticResource HeaderButton}" Click="NewClick" ToolTip="新建项目 (Ctrl+N)" AutomationProperties.Name="新建项目">
             <TextBlock Style="{StaticResource Icon}" Text="&#xE710;"/>
           </Button>
@@ -51,7 +59,7 @@
           <Button Style="{StaticResource HeaderButton}" Click="SaveClick" ToolTip="保存到项目库 (Ctrl+S)" AutomationProperties.Name="保存">
             <TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/>
           </Button>
-          <Button Style="{StaticResource HeaderButton}" Click="ExportClick" ToolTip="导出 JSON / PNG / SVG（支持批量）" AutomationProperties.Name="导出">
+          <Button Style="{StaticResource HeaderButton}" Click="ExportClick" ToolTip="导出当前画面、JSON 或完整 AI 讨论资料" AutomationProperties.Name="导出">
             <TextBlock Style="{StaticResource Icon}" Text="&#xEDE1;"/>
           </Button>
         </StackPanel>
@@ -91,11 +99,35 @@
         </StackPanel>
       </DockPanel>
     </Border>
-    <Grid Grid.Row="2">
+    <Border x:Name="DemoBar" Grid.Row="2" Visibility="Collapsed" Background="#E9F4EF" Padding="14,5"
+            BorderBrush="#C7E2D4" BorderThickness="0,0,0,1">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button x:Name="DemoOverview" Content="总览" Width="53" Click="DemoOverviewClick"/>
+          <Button x:Name="DemoNext" Content="下一步" Width="66" Click="DemoNextClick" Margin="4,0"/>
+          <Button x:Name="DemoPlay" Content="慢速播放" Width="82" Click="DemoPlayClick"/>
+        </StackPanel>
+        <TextBlock x:Name="DemoStatus" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+      </DockPanel>
+    </Border>
+    <Border Grid.Row="3" Background="#F6F8FA" Padding="12,5" BorderBrush="#D9E4EB" BorderThickness="0,0,0,1">
+      <WrapPanel Orientation="Horizontal">
+        <Button Content="＋ 节点" Click="SimpleNodeClick" Margin="0,0,6,0" ToolTip="点这里，再点画布放置普通节点"/>
+        <Button Content="＋ 接口表" Click="InterfaceTableClick" Margin="0,0,6,0" ToolTip="点这里，再点画布放置带输入、输出的表格"/>
+        <Button x:Name="AddPortButton" Content="＋ 接口行" Click="AddPortClick" Margin="0,0,6,0" ToolTip="先点选一张接口表"/>
+        <Button Content="连线" Click="ConnectToolClick" Margin="0,0,6,0" ToolTip="可拖放两个接口，也可连普通节点"/>
+        <Button x:Name="InsertJunctionButton" Content="线上插分流点" Click="SplitLineClick" Margin="0,0,6,0" ToolTip="选中连线后插入；也可在连线上右键"/>
+        <Button Content="编辑属性" Click="EditVisibleClick" Margin="0,0,6,0" ToolTip="查看或编辑选中项；在这里创建子图、改接口名和方向"/>
+        <Button x:Name="EditQueueToggle" Content="暂停队列" Click="EditQueueClick" Margin="0,0,6,0" Visibility="Collapsed"/>
+        <Button x:Name="CancelQueueButton" Content="取消待执行" Click="CancelQueueClick" Margin="0,0,6,0"
+                ToolTip="不撤销已绘制内容；只取消后面的操作" Visibility="Collapsed"/>
+      </WrapPanel>
+    </Border>
+    <Grid Grid.Row="4">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="218"/>
+        <ColumnDefinition x:Name="OutlineColumn" Width="218"/>
         <ColumnDefinition Width="*"/>
-        <ColumnDefinition Width="286"/>
+        <ColumnDefinition x:Name="InspectorColumn" Width="286"/>
       </Grid.ColumnDefinitions>
       <Border Background="#F8FAFC" BorderThickness="0,0,1,0" BorderBrush="{StaticResource Line}" Padding="12,12">
         <Grid>
@@ -123,14 +155,18 @@
       </Border>
       <Grid Grid.Column="1">
         <Grid.RowDefinitions><RowDefinition Height="64"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-        <Border Background="#FBFCFD" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="19,8">
+        <Border Background="#FBFCFD" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="14,5">
           <DockPanel LastChildFill="True">
+            <Button x:Name="ParentPageButton" DockPanel.Dock="Left" Content="‹ 返回" Click="ParentPageClick"
+                    Visibility="Collapsed" Margin="0,0,9,0" MinHeight="25" VerticalAlignment="Center"/>
             <Border CornerRadius="5" Background="#E5F3F0" Padding="9,4" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="10,0,0,0">
               <TextBlock x:Name="PageBadge" Foreground="#07675D" FontSize="12" FontWeight="SemiBold"/>
             </Border>
             <StackPanel VerticalAlignment="Center">
               <TextBlock x:Name="PageTitle" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
               <TextBlock x:Name="PageNotes" FontSize="11.5" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+              <TextBlock x:Name="LiveStatus" FontSize="11.5" Foreground="#904708" TextTrimming="CharacterEllipsis"
+                         Margin="0,2,0,0" Visibility="Collapsed"/>
             </StackPanel>
           </DockPanel>
         </Border>
@@ -150,13 +186,15 @@
         </Grid>
       </Border>
     </Grid>
-    <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="14,0,11,0">
+    <Border Grid.Row="5" Background="#FFFFFF" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="14,0,11,0">
       <DockPanel LastChildFill="True">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
           <Button Style="{StaticResource IconButton}" Click="ZoomOutClick" ToolTip="缩小" AutomationProperties.Name="缩小" Height="28" MinHeight="28"><TextBlock Style="{StaticResource Icon}" Text="&#xE738;"/></Button>
           <TextBlock x:Name="ZoomLabel" Width="53" TextAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold"/>
           <Button Style="{StaticResource IconButton}" Click="ZoomInClick" ToolTip="放大" AutomationProperties.Name="放大" Height="28" MinHeight="28"><TextBlock Style="{StaticResource Icon}" Text="&#xE710;"/></Button>
         </StackPanel>
+        <Button x:Name="BuildVersionButton" DockPanel.Dock="Right" VerticalAlignment="Center" Height="27" MinHeight="27"
+                Click="ShowVersionClick" ToolTip="查看程序版本与更新记录" AutomationProperties.Name="程序版本与更新记录" Margin="0,0,8,0"/>
         <TextBlock x:Name="Counts" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="0,0,17,0"/>
         <TextBlock x:Name="GpuLabel" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="0,0,17,0"/>
         <TextBlock x:Name="StatusText" VerticalAlignment="Center" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>

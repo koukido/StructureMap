@@ -23,6 +23,8 @@ internal sealed class GpuCanvasHost : HwndHost
 
     protected override HandleRef BuildWindowCore(HandleRef hwndParent)
     {
+        _canvas.FrameRequested -= RequestFrame;
+        _canvas.FrameRequested += RequestFrame;
         _window = CreateWindowEx(0,"STATIC",null,0x54000100,0,0,1,1,hwndParent.Handle,0,0,0);
         if (_window == 0) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         return new HandleRef(this,_window);
@@ -32,6 +34,7 @@ internal sealed class GpuCanvasHost : HwndHost
     {
         _canvas.FrameRequested -= RequestFrame;
         _painter?.Dispose();
+        _painter = null;
         DestroyWindow(hwnd.Handle);
         _window = 0;
     }
@@ -47,6 +50,7 @@ internal sealed class GpuCanvasHost : HwndHost
         try
         {
             (_painter ??= new GpuPainter()).Draw(_window,r.Right,r.Bottom,Dpi(_window),_canvas);
+            _canvas.LiveFramePresented();
             if (!_ready) Status?.Invoke("GPU · Direct2D",null);
             _retry = _ready = true;
         }
@@ -115,6 +119,10 @@ internal sealed class GpuCanvasHost : HwndHost
                     _tracking = TrackMouseEvent(ref track);
                 }
                 _canvas.MovePointer(pt);
+                return 0;
+            case 0x0205: // WM_RBUTTONUP
+                _canvas.Focus();
+                _canvas.OpenCanvasMenu(pt);
                 return 0;
             case 0x02A3: // WM_MOUSELEAVE
                 _tracking = false;

@@ -66,6 +66,7 @@ public static class DocumentFile
         if (doc.SchemaVersion != 1 || !Valid(doc.Title, 120) || doc.Pages is null || doc.Pages.Count is < 1 or > 128)
             throw new InvalidDataException("项目标题、版本或图页数量有误。");
         var pages = new HashSet<Guid>();
+        var owners = new Dictionary<Guid,Guid>();
         foreach (var p in doc.Pages)
         {
             if (p is null || p.Id == Guid.Empty || !pages.Add(p.Id) || !Enum.IsDefined(p.Kind) ||
@@ -73,12 +74,25 @@ public static class DocumentFile
                 p.Nodes.Count > 5000 || p.Edges.Count > 12000)
                 throw new InvalidDataException("图页信息或图元数量有误。");
             var nodes = new HashSet<Guid>();
+            var ports = new Dictionary<Guid,Dictionary<Guid,InterfaceDirection>>();
             foreach (var n in p.Nodes)
             {
                 if (n is null || n.Id == Guid.Empty || !nodes.Add(n.Id) || !Enum.IsDefined(n.Kind) ||
                     !Valid(n.Title, 120) || !Valid(n.Detail, 240) || !Valid(n.Notes, 8000) ||
                     !At(n.X) || !At(n.Y) || !Size(n.Width, 92) || !Size(n.Height, 60))
                     throw new InvalidDataException("节点数据有误。");
+                if (n.ChildPageId is Guid child && (child == Guid.Empty || !owners.TryAdd(child,p.Id)))
+                    throw new InvalidDataException("子图 ID 无效或被多个节点引用。");
+                if (n.Interfaces is null || n.Interfaces.Count > PortLayout.MaxRows || (n.Interfaces.Count > 0 && n.Kind != NodeKind.InterfaceTable))
+                    throw new InvalidDataException("接口列表不合法。");
+                if (n.Interfaces.Count > 0)
+                {
+                    var rows = new Dictionary<Guid,InterfaceDirection>();
+                    foreach (var row in n.Interfaces)
+                        if (row is null || row.Id == Guid.Empty || !Valid(row.Name,100) || !Enum.IsDefined(row.Direction) ||
+                            !rows.TryAdd(row.Id,row.Direction)) throw new InvalidDataException("接口数据不合法。");
+                    ports.Add(n.Id,rows);
+                }
             }
             var edges = new HashSet<Guid>();
             foreach (var e in p.Edges)
@@ -86,9 +100,26 @@ public static class DocumentFile
                 if (e is null || e.Id == Guid.Empty || !edges.Add(e.Id) || e.From == e.To || !nodes.Contains(e.From) ||
                     !nodes.Contains(e.To) || !Enum.IsDefined(e.Direction) || !Enum.IsDefined(e.Route) ||
                     !Enum.IsDefined(e.FromSide) || !Enum.IsDefined(e.ToSide) ||
+                    e.ColorSlot is < 0 or > 7 ||
                     e.FromOffset is not (>= 0 and <= 1) || e.ToOffset is not (>= 0 and <= 1) ||
-                    !Valid(e.Label, 120) || !Valid(e.Medium, 120) || !Valid(e.Notes, 8000))
+                    !Valid(e.Label, 120) || !Valid(e.Medium, 120) || !Valid(e.Notes, 8000) ||
+                    !ValidPort(e.From,e.FromRowId,e.FromSide) || !ValidPort(e.To,e.ToRowId,e.ToSide))
                     throw new InvalidDataException("连接数据有误：关系必须指向同一图页中的两个节点。");
+            }
+            bool ValidPort(Guid node,Guid? row,Side side) => row is null ||
+                (ports.TryGetValue(node,out var rows) && rows.TryGetValue(row.Value,out var direction) &&
+                    (side == Side.Left && direction != InterfaceDirection.Output ||
+                     side == Side.Right && direction != InterfaceDirection.Input));
+        }
+        foreach (var child in owners.Keys)
+        {
+            if (!pages.Contains(child)) throw new InvalidDataException("节点引用了不存在的子图。");
+            var path = new HashSet<Guid> { child };
+            var page = child;
+            while (owners.TryGetValue(page,out var parent))
+            {
+                if (!path.Add(parent)) throw new InvalidDataException("子图不能循环引用。");
+                page = parent;
             }
         }
     }

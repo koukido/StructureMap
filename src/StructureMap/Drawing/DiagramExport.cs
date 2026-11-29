@@ -10,7 +10,7 @@ using StructureMap.Core;
 namespace StructureMap;
 
 [Flags]
-internal enum ExportFormats { Png = 1, Svg = 2, Json = 4 }
+internal enum ExportFormats { Png = 1, Svg = 2, Json = 4, Discussion = 8, ViewPng = 16, ViewSvg = 32 }
 
 internal static class DiagramExport
 {
@@ -21,15 +21,42 @@ internal static class DiagramExport
     private static string Color(Brush brush) => ((SolidColorBrush)brush).Color.ToString()[3..].Insert(0,"#");
 
     internal static (string Folder, int Count) WriteBatch(ProjectLibrary library, DiagramDocument project,
-        IReadOnlyCollection<Guid> selected, ExportFormats formats)
+        IReadOnlyCollection<Guid> selected,ExportFormats formats,GraphCanvas? canvas=null)
     {
         var pages = project.Pages.Where(p=>selected.Contains(p.Id)).ToList();
-        if (pages.Count == 0 || formats == 0) throw new InvalidOperationException("请选择图页和导出格式。");
+        var wantsView = (formats & (ExportFormats.ViewPng|ExportFormats.ViewSvg))!=0;
+        if (wantsView && (canvas?.Page is null || canvas.ActualWidth<10 || canvas.ActualHeight<10))
+            throw new InvalidOperationException("当前没有可导出的画布。");
+        if ((pages.Count==0 || (formats & (ExportFormats.Png|ExportFormats.Svg|ExportFormats.Json))==0) &&
+            !wantsView && !formats.HasFlag(ExportFormats.Discussion))
+            throw new InvalidOperationException("请选择图页和导出格式。");
         var folder = library.NewExportFolder(project.Title);
         var count = 0;
-        if (formats.HasFlag(ExportFormats.Json))
+        if (formats.HasFlag(ExportFormats.Discussion))
         {
-            DocumentFile.Write(Path.Combine(folder,"项目数据.json"),new DiagramDocument { Title=project.Title,Pages=pages });
+            DiscussionExport.Write(folder,project);
+            count++;
+        }
+        if (wantsView && canvas?.Page is { } visible)
+        {
+            var basename = Path.Combine(folder,"当前画面-"+ProjectLibrary.SafeSegment(visible.Title));
+            if (formats.HasFlag(ExportFormats.ViewPng)) { WriteViewportPng(basename+".png",canvas); count++; }
+            if (formats.HasFlag(ExportFormats.ViewSvg))
+            {
+                WriteSvg(basename+".svg",visible,canvas.VisibleWorldBounds,viewport:true);
+                count++;
+            }
+        }
+        if (formats.HasFlag(ExportFormats.Json) && pages.Count>0)
+        {
+            var included = pages.Select(p => p.Id).ToHashSet();
+            var pending = new Queue<DiagramPage>(pages);
+            var all = project.Pages.ToDictionary(p => p.Id);
+            while (pending.TryDequeue(out var page))
+                foreach (var node in page.Nodes)
+                    if (node.ChildPageId is Guid child && included.Add(child)) pending.Enqueue(all[child]);
+            DocumentFile.Write(Path.Combine(folder,"项目数据.json"),new DiagramDocument
+                { Title=project.Title,Pages=project.Pages.Where(p=>included.Contains(p.Id)).ToList() });
             count++;
         }
         for (var i=0;i<pages.Count;i++)
@@ -39,6 +66,22 @@ internal static class DiagramExport
             if (formats.HasFlag(ExportFormats.Svg)) { Write(basename+".svg",pages[i],true); count++; }
         }
         return (folder,count);
+    }
+
+    private static void WriteViewportPng(string filename,GraphCanvas canvas)
+    {
+        var factor=Math.Min(2,8192/Math.Max(canvas.ActualWidth,canvas.ActualHeight));
+        var bitmap=new RenderTargetBitmap((int)Math.Ceiling(canvas.ActualWidth*factor),
+            (int)Math.Ceiling(canvas.ActualHeight*factor),96,96,PixelFormats.Pbgra32);
+        var visual=new DrawingVisual();
+        using (var dc=visual.RenderOpen())
+        {
+            dc.PushTransform(new ScaleTransform(factor,factor));
+            canvas.DrawSurface(dc,includeTools:false);
+            dc.Pop();
+        }
+        bitmap.Render(visual);
+        SavePng(filename,bitmap);
     }
 
     public static void Write(string filename, DiagramPage page, bool svg)
@@ -73,24 +116,30 @@ internal static class DiagramExport
         encoder.Save(stream);
     }
 
-    private static void WriteSvg(string filename, DiagramPage page, Box bounds)
+    private static void WriteSvg(string filename,DiagramPage page,Box bounds,bool viewport=false)
     {
         using var writer = XmlWriter.Create(filename,new XmlWriterSettings { Encoding = new UTF8Encoding(false), Indent = true });
         writer.WriteStartElement("svg",Svg);
         writer.WriteAttributeString("viewBox",$"{N(bounds.X)} {N(bounds.Y)} {N(bounds.Width)} {N(bounds.Height)}");
+        if (viewport) writer.WriteAttributeString("overflow","hidden");
         writer.WriteAttributeString("font-family","Microsoft YaHei UI, Microsoft YaHei, sans-serif");
         writer.WriteElementString("title",Svg,page.Title);
         RectElement(bounds,"white",null,0);
 
-        foreach (var (edge,path) in GraphPainter.Routes(page))
+        var routes=GraphPainter.Routes(page).Where(r=>!viewport ||
+            Box.Between(new(r.Path.Points.Min(p=>p.X),r.Path.Points.Min(p=>p.Y)),
+                new(r.Path.Points.Max(p=>p.X),r.Path.Points.Max(p=>p.Y))).Inflate(12).Intersects(bounds)).ToArray();
+        foreach (var route in routes)
         {
+            var (edge,path)=route;
+            var ink=Color(GraphPainter.EdgeInk(route.ColorIndex));
             var p = path.Points;
             var data = path.Cubic ? $"M {Point(p[0])} C {Point(p[1])} {Point(p[2])} {Point(p[3])}"
                 : "M " + Point(p[0]) + " L " + string.Join(" ",p.Skip(1).Select(Point));
-            Element("path",("d",data),("fill","none"),("stroke","#657D8D"),
+            Element("path",("d",data),("fill","none"),("stroke",ink),
                 ("stroke-width","1.65"),("stroke-linejoin","round"),("stroke-dasharray",edge.Dashed ? "5 4" : null));
-            if (edge.Direction != Direction.None) Arrow(p[^1],p[^2]);
-            if (edge.Direction == Direction.Both) Arrow(p[0],p[1]);
+            if (edge.Direction != Direction.None && !route.ToJunction) Arrow(p[^1],p[^2],ink);
+            if (edge.Direction == Direction.Both && !route.FromJunction) Arrow(p[0],p[1],ink);
             var text = GraphPainter.EdgeText(edge);
             if (!string.IsNullOrWhiteSpace(text))
             {
@@ -101,17 +150,45 @@ internal static class DiagramExport
                 Text(label,center.X,center.Y+4,11,Color(GraphPainter.Muted),centered:true);
             }
         }
+        foreach (var route in routes)
+            if (route.CommonStem is Pt join)
+            {
+                var stem=Color(GraphPainter.SharedInk);
+                Element("path",("d",$"M {Point(join)} L {Point(route.Path.Points[^1])}"),("fill","none"),("stroke",stem),("stroke-width","2.2"));
+                Element("circle",("cx",N(join.X)),("cy",N(join.Y)),("r","3.4"),("fill",stem),("stroke","white"));
+            }
 
         foreach (var node in page.Nodes)
         {
             var r = node.Bounds;
+            if (viewport && !r.Intersects(bounds)) continue;
             var accent = Color(GraphPainter.NodeColor(node.Kind));
+            if (node.Kind == NodeKind.Junction)
+            {
+                Element("circle",("cx",N(r.Center.X)),("cy",N(r.Center.Y)),("r","7"),("fill",accent),("stroke","white"));
+                continue;
+            }
             RectElement(r,"white","#C7D4DD",7);
             RectElement(new(r.X+8,r.Y+12,3,r.Height-24),accent,null,1.5);
             Text(GraphPainter.KindName(node.Kind),r.X+19,r.Y+18,10,accent,bold:true);
             Text(FitText(node.Title,16,r.Width-41,true),r.X+19,r.Y+39,16,Color(GraphPainter.Ink),bold:true);
             if (node.Height >= 69 && !string.IsNullOrWhiteSpace(node.Detail))
                 Text(FitText(node.Detail,11.5,r.Width-35,false),r.X+19,r.Y+62,11.5,Color(GraphPainter.Muted));
+            if (node.Kind == NodeKind.InterfaceTable)
+            {
+                for (var i=0;i<node.Interfaces.Count;i++)
+                {
+                    var row = node.Interfaces[i];
+                    var y = r.Y+PortLayout.Header+i*PortLayout.RowHeight;
+                    RectElement(new(r.X+1,y,r.Width-2,PortLayout.RowHeight),i%2==0 ? Color(GraphPainter.NodeTint(node.Kind)) : "white","#C7D4DD",0);
+                    Text(FitText(GraphPainter.InterfaceLabel(row.Direction)+"   "+row.Name,12,r.Width-38,false),r.X+17,y+18,12,Color(GraphPainter.Ink));
+                }
+                foreach (var port in PortLayout.Rows(node,r))
+                {
+                    var pt = Routing.Anchor(r,port);
+                    Element("circle",("cx",N(pt.X)),("cy",N(pt.Y)),("r","5"),("fill","white"),("stroke",accent));
+                }
+            }
         }
         writer.WriteEndElement();
 
@@ -140,12 +217,12 @@ internal static class DiagramExport
             writer.WriteEndElement();
         }
 
-        void Arrow(Pt tip, Pt near)
+        void Arrow(Pt tip, Pt near,string ink)
         {
             var d = (tip-near).Unit;
             var back = tip - d * 10;
             var normal = new Pt(-d.Y,d.X) * 4.4;
-            Element("polygon",("points",$"{Point(tip)} {Point(back+normal)} {Point(back-normal)}"),("fill","#657D8D"));
+            Element("polygon",("points",$"{Point(tip)} {Point(back+normal)} {Point(back-normal)}"),("fill",ink));
         }
     }
 

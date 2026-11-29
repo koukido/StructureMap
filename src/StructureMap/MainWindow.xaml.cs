@@ -12,7 +12,8 @@ namespace StructureMap;
 public partial class MainWindow : Window
 {
     private EditSession _session = new(Sample.Create());
-    internal static readonly ProjectLibrary Library = new(AppContext.BaseDirectory);
+    internal static readonly ProjectLibrary Library = new(Environment.GetEnvironmentVariable("STRUCTUREMAP_DATA_ROOT") is { Length: > 0 } root
+        ? root : AppContext.BaseDirectory);
     private readonly bool _confirmClose;
     private string? _file;
     private bool _refresh, _ready;
@@ -24,11 +25,12 @@ public partial class MainWindow : Window
 
     public MainWindow() : this(confirmClose: true) { }
 
-    internal MainWindow(bool confirmClose)
+    internal MainWindow(bool confirmClose,bool? hardwareCanvas = null)
     {
         _confirmClose = confirmClose;
         InitializeComponent();
-        if (confirmClose)
+        BuildVersionButton.Content = $"v{BuildVersion}";
+        if (hardwareCanvas ?? confirmClose)
         {
             CanvasView.HardwareCanvas = true;
             var gpu = new GpuCanvasHost(CanvasView);
@@ -49,15 +51,26 @@ public partial class MainWindow : Window
         CanvasView.Edited += () => Changed(recreateInspector: true);
         CanvasView.ToolChanged += PaintTools;
         CanvasView.ViewChanged += () => ZoomLabel.Text = $"{CanvasView.Zoom:P0}";
-        CanvasView.EditName += () => { _nameEditor?.Focus(); _nameEditor?.SelectAll(); };
+        CanvasView.EditName += () => { OpenInspector(); _nameEditor?.Focus(); _nameEditor?.SelectAll(); };
+        CanvasView.EnterChild += async node => await EnterChildPage(node);
+        CanvasView.EditPropertiesRequested += OpenInspector;
+        CanvasView.DeleteRequested += DeleteSelection;
+        CanvasView.PasteRequested += at => PasteNodes(at);
+        CanvasView.AddPageRequested += AddPage;
+        CanvasView.AddInterfaceRequested += AddPort;
+        CanvasView.CreateChildRequested += CreateChildPage;
+        CanvasView.FitRequested += FitCurrentPage;
         _ready = true;
         ShowPage(_session.Document.Pages[0].Id, fit: false);
         PaintTools();
-        Loaded += (_,_) => CanvasView.Fit();
+        Loaded += (_,_) => FitCurrentPage();
+        Closed += (_,_) => CanvasView.CancelLiveMotion();
+        SizeChanged += (_,_) => UpdateCompactLayout();
     }
 
     internal void SetDocument(DiagramDocument document, string? path)
     {
+        ResetLiveDocument();
         _session = new(document);
         _file = path;
         CanvasView.Mode = Tool.Select;
@@ -67,10 +80,12 @@ public partial class MainWindow : Window
     private void ShowPage(Guid pageId, bool fit, bool preserve = false)
     {
         var page = _session.Document.Pages.FirstOrDefault(p => p.Id == pageId) ?? _session.Document.Pages[0];
+        CanvasView.CancelLiveMotion();
         CanvasView.SetPage(page,preserve);
         RefreshPages();
         RefreshStatus();
-        if (fit) CanvasView.Fit();
+        if (fit) FitCurrentPage();
+        RefreshLiveMark();
     }
 
     private void RefreshPages()
@@ -109,7 +124,7 @@ public partial class MainWindow : Window
     private void Changed(bool recreateInspector = false)
     {
         if (!_ready) return;
-        _session.Commit();
+        if (_session.Commit()) _revision++;
         RefreshPages();
         RefreshOutline();
         RefreshStatus();
@@ -122,15 +137,19 @@ public partial class MainWindow : Window
         if (!_ready) return;
         ProjectTitle.Text = _session.Document.Title;
         PageTitle.Text = Current.Title;
+        RefreshParentPage();
         PageNotes.Text = Current.Notes.Split('\n')[0].Trim();
         PageBadge.Text = GraphPainter.PageKindName(Current.Kind);
         Counts.Text = $"{Current.Nodes.Count} 节点   ·   {Current.Edges.Count} 关系";
         var where = _file is null ? "未保存项目" : Path.GetFileName(_file);
-        StatusText.Text = $"{where}{(_session.Dirty ? "  ·  有修改" : "")}   |   {ToolName(CanvasView.Mode)}";
+        StatusText.Text = $"{where}{(_session.Dirty ? "  ·  有修改" : "")}   |   {ToolName(CanvasView.Mode)}" +
+            (CanvasView.Mode is Tool.Place ? $" · 点击画布放置{GraphPainter.KindName(CanvasView.PlaceKind)}" : "");
+        AddPortButton.IsEnabled = SelectedTable is { Interfaces.Count: < PortLayout.MaxRows };
+        InsertJunctionButton.IsEnabled = CanvasView.EdgeId.HasValue;
         ZoomLabel.Text = $"{CanvasView.Zoom:P0}";
         UndoButton.IsEnabled = _session.CanUndo;
         RedoButton.IsEnabled = _session.CanRedo;
-        Title = $"{_session.Document.Title}{(_session.Dirty ? " *" : "")} | 逻辑结构绘图工具";
+        Title = $"{_session.Document.Title}{(_session.Dirty ? " *" : "")} | StructureMap v{BuildVersion}";
     }
 
     private static string ToolName(Tool t) => t switch { Tool.Place => "放置节点", Tool.Connect => "连接节点", Tool.Pan => "平移画布", _ => "选择" };
@@ -162,7 +181,8 @@ public partial class MainWindow : Window
         if (_ready && !_refresh && OutlineList.SelectedItem is NodeItem item) CanvasView.FocusNode(item.Id);
     }
     private void SearchChanged(object sender, TextChangedEventArgs e) => RefreshOutline();
-    private void AddPageClick(object sender, RoutedEventArgs e)
+    private void AddPageClick(object sender, RoutedEventArgs e) => AddPage();
+    private void AddPage()
     {
         if (_session.Document.Pages.Count >= 128) return;
         var page = new DiagramPage { Title = $"图页 {_session.Document.Pages.Count + 1}", Kind = PageKind.Free };
@@ -176,6 +196,7 @@ public partial class MainWindow : Window
     {
         if (_session.Document.Pages.Count <= 1) return;
         var index = _session.Document.Pages.IndexOf(Current);
+        if (_session.Document.ParentOf(Current.Id) is { } owner) owner.Node.ChildPageId = null;
         _session.Document.Pages.RemoveAt(index);
         Changed();
         ShowPage(_session.Document.Pages[Math.Min(index,_session.Document.Pages.Count-1)].Id,fit:true);
@@ -186,7 +207,7 @@ public partial class MainWindow : Window
     private void PlaceToolClick(object sender, RoutedEventArgs e) => SetTool(Tool.Place);
     private void ConnectToolClick(object sender, RoutedEventArgs e) => SetTool(Tool.Connect);
     private void PanToolClick(object sender, RoutedEventArgs e) => SetTool(Tool.Pan);
-    private void FitClick(object sender, RoutedEventArgs e) => CanvasView.Fit();
+    private void FitClick(object sender, RoutedEventArgs e) => FitCurrentPage();
     private void ZoomOutClick(object sender, RoutedEventArgs e) => CanvasView.ZoomAt(1/1.2,CanvasView.CenterScreen);
     private void ZoomInClick(object sender, RoutedEventArgs e) => CanvasView.ZoomAt(1.2,CanvasView.CenterScreen);
     private void SnapClick(object sender, RoutedEventArgs e) => UpdateSnap();
@@ -203,7 +224,12 @@ public partial class MainWindow : Window
     {
         var id = Current.Id;
         CanvasView.CancelGesture();
-        if (redo ? _session.Redo() : _session.Undo()) ShowPage(id,fit: false,preserve: true);
+        if (redo ? _session.Redo() : _session.Undo())
+        {
+            _revision++;
+            _lastMark = null;
+            ShowPage(id,fit: false,preserve: true);
+        }
     }
 
     private void DeleteSelection()
@@ -219,13 +245,14 @@ public partial class MainWindow : Window
     private void CopyNodes()
     {
         if (CanvasView.Nodes.Count == 0) return;
-        var item = new DiagramPage { Nodes = Current.Nodes.Where(n => CanvasView.Nodes.Contains(n.Id)).ToList(),
+        var item = new DiagramPage { Nodes = Current.Nodes.Where(n => CanvasView.Nodes.Contains(n.Id))
+                .Select(n=>n.CopyAt(n.X,n.Y,keepId:true)).ToList(),
             Edges = Current.Edges.Where(e => CanvasView.Nodes.Contains(e.From) && CanvasView.Nodes.Contains(e.To)).ToList() };
         try { Clipboard.SetText(DocumentFile.Encode(new DiagramDocument { Pages = [item] })); }
         catch (System.Runtime.InteropServices.ExternalException) { ShowError("剪贴板被其他应用占用。"); }
     }
 
-    private void PasteNodes()
+    private void PasteNodes(Pt? at = null)
     {
         DiagramPage page;
         try { if (!Clipboard.ContainsText()) return; page = DocumentFile.Decode(Clipboard.GetText()).Pages[0]; }
@@ -233,8 +260,8 @@ public partial class MainWindow : Window
         if (page.Nodes.Count == 0 || Current.Nodes.Count + page.Nodes.Count > 5000 || Current.Edges.Count + page.Edges.Count > 12000) return;
         var ids = new Dictionary<Guid,Guid>();
         var bounds = page.Nodes.Select(n => n.Bounds).Aggregate((a,b) => a.Union(b));
-        var target = CanvasView.ToWorld(CanvasView.CenterScreen);
-        var delta = target - bounds.Center + new Pt(20,20);
+        var target = at ?? CanvasView.ToWorld(CanvasView.CenterScreen)+new Pt(20,20);
+        var delta = target - bounds.Center;
         foreach (var n in page.Nodes)
         {
             var copy = n.CopyAt(Math.Clamp(n.X+delta.X,-999999,999999),Math.Clamp(n.Y+delta.Y,-999999,999999));
@@ -280,8 +307,8 @@ public partial class MainWindow : Window
                 case Key.C: SetTool(Tool.Connect); break;
                 case Key.H: SetTool(Tool.Pan); break;
                 case Key.G: SnapCheck.IsChecked = SnapCheck.IsChecked != true; UpdateSnap(); break;
-                case Key.F: CanvasView.Fit(); break;
-                case Key.F2: _nameEditor?.Focus(); _nameEditor?.SelectAll(); break;
+                case Key.F: FitCurrentPage(); break;
+                case Key.F2: OpenInspector(); _nameEditor?.Focus(); _nameEditor?.SelectAll(); break;
                 case Key.Delete: DeleteSelection(); break;
                 case Key.Escape: SetTool(Tool.Select); CanvasView.CancelGesture(); CanvasView.SelectNodes([]); break;
                 default: return;
@@ -324,7 +351,11 @@ public partial class MainWindow : Window
         CanvasView.Focus();
         if (!CanLeave()) return;
         var dialog = new ProjectPicker(Library,_file) { Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner };
-        if (dialog.ShowDialog()==true && dialog.Document is { } doc) SetDocument(doc,dialog.SavedPath);
+        if (dialog.ShowDialog()==true && dialog.Document is { } doc)
+        {
+            if (FindOpen(dialog.SavedPath) is { } open && open != this) { open.Activate(); return; }
+            SetDocument(doc,dialog.SavedPath);
+        }
     }
     internal void OpenPath(string path)
     {
@@ -344,7 +375,7 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() != true) return;
         try
         {
-            var (folder,count) = DiagramExport.WriteBatch(Library,_session.Document,dialog.Pages,dialog.Formats);
+            var (folder,count) = DiagramExport.WriteBatch(Library,_session.Document,dialog.Pages,dialog.Formats,CanvasView);
             StatusText.Text = $"已导出 {count} 个文件";
             MessageBox.Show(this,$"已导出 {count} 个文件：\n\n{folder}","导出完成",MessageBoxButton.OK,MessageBoxImage.Information);
         }

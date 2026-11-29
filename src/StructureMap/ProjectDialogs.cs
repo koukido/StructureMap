@@ -111,9 +111,10 @@ internal sealed class ProjectPicker : Window
 internal sealed class ExportPicker : Window
 {
     private readonly List<(DiagramPage Page, CheckBox Check)> _pages = [];
-    private readonly CheckBox _png = new() { Content="PNG",IsChecked=true,Margin=new(0,0,18,0) };
-    private readonly CheckBox _svg = new() { Content="SVG",Margin=new(0,0,18,0) };
+    private readonly CheckBox _png = new() { Content="当前画面 PNG",IsChecked=true,Margin=new(0,0,14,7) };
+    private readonly CheckBox _svg = new() { Content="当前画面 SVG",Margin=new(0,0,14,7) };
     private readonly CheckBox _json = new() { Content="JSON",Margin=new(0,0,18,0) };
+    private readonly CheckBox _discussion = new() { Content="AI 讨论资料（Markdown）",Margin=new(0,0,12,7) };
     private readonly Button _confirm;
     public ExportFormats Formats { get; private set; }
     public Guid[] Pages { get; private set; } = [];
@@ -128,14 +129,21 @@ internal sealed class ExportPicker : Window
         var panel=new DockPanel { Margin=new(20) };
         var header=new StackPanel();
         header.Children.Add(new TextBlock { Text="导出格式",FontWeight=FontWeights.SemiBold,FontSize=16 });
-        var formats=new StackPanel { Orientation=Orientation.Horizontal,Margin=new(0,12,0,14) };
-        foreach (var box in new[] { _png,_svg,_json })
+        var formats=new WrapPanel { Margin=new(0,12,0,4) };
+        foreach (var box in new[] { _png,_svg,_discussion,_json })
         {
             formats.Children.Add(box);
             box.Click+=(_,_)=>Update();
         }
+        _discussion.Click += (_,_) =>
+        {
+            if (_discussion.IsChecked==true) _png.IsChecked=_svg.IsChecked=_json.IsChecked=false;
+            Update();
+        };
         header.Children.Add(formats);
-        header.Children.Add(new TextBlock { Text="图页",FontWeight=FontWeights.SemiBold,FontSize=16 });
+        header.Children.Add(new TextBlock { Text="AI 资料包含完整子图；下方图页选择只用于 JSON。",Foreground=GraphPainter.Muted,
+            TextWrapping=TextWrapping.Wrap,Margin=new(0,0,0,10) });
+        header.Children.Add(new TextBlock { Text="JSON 图页",FontWeight=FontWeights.SemiBold,FontSize=16 });
         var select=new StackPanel { Orientation=Orientation.Horizontal,Margin=new(0,8,0,8) };
         select.Children.Add(DialogUi.Button("当前页",()=>Select(p=>p.Id==current)));
         select.Children.Add(DialogUi.Button("全部图页",()=>Select(_=>true)));
@@ -177,16 +185,17 @@ internal sealed class ExportPicker : Window
         foreach (var (page,box) in _pages) box.IsChecked = match(page);
         Update();
     }
-    private void Update() => _confirm.IsEnabled = _pages.Any(p=>p.Check.IsChecked==true)
-        && (_png.IsChecked==true || _svg.IsChecked==true || _json.IsChecked==true);
+    private void Update() => _confirm.IsEnabled = _png.IsChecked==true || _svg.IsChecked==true || _discussion.IsChecked==true ||
+        (_json.IsChecked==true && _pages.Any(p=>p.Check.IsChecked==true));
 
     private void Confirm()
     {
         Pages = _pages.Where(p=>p.Check.IsChecked==true).Select(p=>p.Page.Id).ToArray();
-        Formats = (_png.IsChecked==true ? ExportFormats.Png : 0)
-                | (_svg.IsChecked==true ? ExportFormats.Svg : 0)
-                | (_json.IsChecked==true ? ExportFormats.Json : 0);
-        if (Pages.Length != 0 && Formats != 0) DialogResult=true;
+        Formats = (_png.IsChecked==true ? ExportFormats.ViewPng : 0)
+                | (_svg.IsChecked==true ? ExportFormats.ViewSvg : 0)
+                | (_discussion.IsChecked==true ? ExportFormats.Discussion : 0)
+                | (_json.IsChecked==true && Pages.Length>0 ? ExportFormats.Json : 0);
+        if (Formats != 0) DialogResult=true;
     }
 }
 

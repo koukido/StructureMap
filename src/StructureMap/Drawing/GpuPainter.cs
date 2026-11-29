@@ -26,12 +26,12 @@ internal sealed class GpuPainter : IDisposable
 
     private static readonly Brush White = Brushes.White;
     private static readonly Brush Border = GraphPainter.ColorOf("#C7D4DD");
-    private static readonly Brush EdgeInk = GraphPainter.ColorOf("#657D8D");
     private static readonly Brush SelectedFill = GraphPainter.ColorOf("#E4F4F0");
     private static readonly Brush BoxFill = GraphPainter.ColorOf("#22087D70");
     private static readonly Brush GridMinor = GraphPainter.ColorOf("#E7EDF2");
     private static readonly Brush GridMajor = GraphPainter.ColorOf("#D5DFE7");
     private static readonly Brush GridOrigin = GraphPainter.ColorOf("#BECDD9");
+    private static readonly Brush CollaborationInk = GraphPainter.ColorOf("#C56010");
 
     public void Draw(nint hwnd, int width, int height, float dpi, GraphCanvas canvas)
     {
@@ -80,11 +80,47 @@ internal sealed class GpuPainter : IDisposable
             var z = (float)canvas.Zoom;
             var o = canvas.Offset;
             target.Transform = new Matrix3x2(z,0,0,z,(float)o.X,(float)o.Y);
-            foreach (var edge in GraphPainter.Routes(page))
-                DrawEdge(target,edge,edge.Edge.Id == canvas.EdgeId);
+            var moving = canvas.MovingNode;
+            var routes=GraphPainter.Routes(page,moving);
+            foreach (var edge in routes)
+                DrawEdge(target,edge,edge.Edge.Id == canvas.EdgeId,edge.Edge.Id == canvas.CollaborationMark?.EdgeId,
+                    canvas.EdgeReveal(edge.Edge.Id));
+            foreach (var edge in routes)
+                if (edge.CommonStem is Pt join && routes.All(r=>r.Edge.ToRowId != edge.Edge.ToRowId ||
+                    r.Edge.To != edge.Edge.To || canvas.EdgeReveal(r.Edge.Id)>=1))
+                {
+                    target.DrawLine(V(join),V(edge.Path.Points[^1]),BrushFor(target,GraphPainter.SharedInk),2.2f);
+                    Circle(target,join,3.4f,GraphPainter.SharedInk,White);
+                }
 
             foreach (var node in page.Nodes)
-                DrawNode(target,node,canvas.Nodes.Contains(node.Id),canvas.Hover == node.Id);
+            {
+                var reveal = canvas.NodeReveal(node.Id);
+                if (reveal <= 0) continue;
+                var bounds = moving?.Id == node.Id ? moving.Value.Bounds : node.Bounds;
+                if (reveal < 1)
+                    target.PushAxisAlignedClip(R(new(bounds.X-8,bounds.Y-10,(bounds.Width+16)*reveal,bounds.Height+20)),AntialiasMode.Aliased);
+                DrawNode(target,node,bounds,canvas.Nodes.Contains(node.Id),canvas.Hover == node.Id,canvas);
+                if (reveal < 1) target.PopAxisAlignedClip();
+            }
+
+            if (canvas.CollaborationMark is { Bounds: { } markBox } mark)
+            {
+                var activeBox = moving?.Id == mark.Id ? moving.Value.Bounds : markBox;
+                var reveal = mark.RowId is Guid row ? canvas.PortReveal(mark.Id,row) : canvas.NodeReveal(mark.Id);
+                if (reveal < 1) activeBox = activeBox with { Width = Math.Max(1,activeBox.Width*reveal) };
+                var ink = BrushFor(target,CollaborationInk);
+                if (mark.Previous is { } old)
+                {
+                    target.DrawRectangle(R(old.Inflate(3)),ink,1.8f,Dash());
+                    target.DrawLine(V(old.Center),V(activeBox.Center),ink,1.8f,Dash());
+                }
+                Round(target,activeBox.Inflate(4),9,Brushes.Transparent,CollaborationInk,2.8f);
+                var pointer = new Pt(activeBox.Right-14,activeBox.Y+7);
+                target.DrawLine(V(pointer),V(pointer+new Pt(12,-15)),ink,3.5f);
+                target.DrawLine(V(pointer),V(pointer+new Pt(1,-12)),ink,2.6f);
+                target.DrawLine(V(pointer),V(pointer+new Pt(10,-3)),ink,2.6f);
+            }
 
             if (canvas.Draft is { } draft)
             {
@@ -116,26 +152,66 @@ internal sealed class GpuPainter : IDisposable
             t.DrawLine(V(new(0,y)),V(new(width,y)),iy==0 ? origin : iy%4==0 ? major : minor,.8f);
     }
 
-    private void DrawNode(ID2D1RenderTarget t, DiagramNode n, bool selected, bool hovered)
+    private void DrawNode(ID2D1RenderTarget t, DiagramNode n,Box r,bool selected,bool hovered,GraphCanvas canvas)
     {
-        var r = n.Bounds;
         var color = GraphPainter.NodeColor(n.Kind);
+        if (n.Kind == NodeKind.Junction)
+        {
+            Circle(t,r.Center,7,color,selected ? GraphPainter.Accent : White);
+            return;
+        }
         Round(t,r,7,selected ? SelectedFill : White,selected ? GraphPainter.Accent : hovered ? color : Border,selected ? 2 : 1.1f);
         Round(t,new(r.X+8,r.Y+12,3,r.Height-24),1.5f,color,null,0);
         Label(t,GraphPainter.KindName(n.Kind),new(r.X+19,r.Y+8),10,r.Width-38,color,true);
+        if (n.ChildPageId.HasValue)
+            Label(t,"子图 ›",new(r.Right-47,r.Y+8),10,42,GraphPainter.Accent,true);
         Label(t,n.Title,new(r.X+19,r.Y+24),16,r.Width-41,GraphPainter.Ink,true);
         if (r.Height >= 69)
             Label(t,n.Detail,new(r.X+19,r.Y+50),11.5f,r.Width-35,GraphPainter.Muted);
+        if (n.Kind == NodeKind.InterfaceTable)
+        {
+            for (var i=0;i<n.Interfaces.Count;i++)
+            {
+                var row = n.Interfaces[i];
+                var reveal = canvas.PortReveal(n.Id,row.Id);
+                if (reveal <= 0) continue;
+                var y = r.Y+PortLayout.Header+i*PortLayout.RowHeight;
+                if (reveal < 1) t.PushAxisAlignedClip(R(new(r.X,y-1,r.Width*reveal,PortLayout.RowHeight+2)),AntialiasMode.Aliased);
+                var band = new Box(r.X+1,y,r.Width-2,PortLayout.RowHeight);
+                t.FillRectangle(R(band),BrushFor(t,i%2==0 ? GraphPainter.NodeTint(n.Kind) : White));
+                t.DrawRectangle(R(band),BrushFor(t,Border),.65f);
+                Label(t,GraphPainter.InterfaceLabel(row.Direction),new(r.X+17,y+6),10,40,color,true);
+                Label(t,row.Name,new(r.X+62,y+5),12,r.Width-80,GraphPainter.Ink);
+                if (reveal < 1) t.PopAxisAlignedClip();
+            }
+            foreach (var port in PortLayout.Rows(n,r))
+                if (canvas.PortReveal(n.Id,port.RowId!.Value) >= 1)
+                    Circle(t,Routing.Anchor(r,port),5,White,color);
+        }
         if (selected || hovered)
             foreach (var p in Routing.Ports) Circle(t,Routing.Anchor(r,p),4.5f,White,GraphPainter.Accent);
         if (selected) Round(t,new(r.Right-17,r.Bottom-17,8,8),2,White,GraphPainter.Accent,1.2f);
     }
 
-    private void DrawEdge(ID2D1RenderTarget t, EdgeDrawing e,bool selected)
+    private void DrawEdge(ID2D1RenderTarget t, EdgeDrawing e,bool selected,bool collaboration,double reveal)
     {
+        if (reveal <= 0) return;
         var p = e.Path.Points;
-        var color = selected ? GraphPainter.Accent : EdgeInk;
+        var color = collaboration ? CollaborationInk : selected ? GraphPainter.Accent : GraphPainter.EdgeInk(e.ColorIndex);
         var ink = BrushFor(t,color);
+        if (reveal < 1)
+        {
+            var trace = e.Path.Cubic ? Enumerable.Range(0,25).Select(i=>e.Path.At(i/24d)).ToArray() : p;
+            var remaining = Enumerable.Range(1,trace.Length-1).Sum(i=>(trace[i]-trace[i-1]).Length) * reveal;
+            for (var i=1;i<trace.Length && remaining>0;i++)
+            {
+                var d = trace[i]-trace[i-1];
+                if (d.Length <= .0001) continue;
+                t.DrawLine(V(trace[i-1]),V(trace[i-1]+d*Math.Min(1,remaining/d.Length)),ink,3.5f);
+                remaining -= d.Length;
+            }
+            return;
+        }
         using (var geometry = _factory.CreatePathGeometry())
         {
             using (var sink = geometry.Open())
@@ -148,10 +224,10 @@ internal sealed class GpuPainter : IDisposable
                 sink.EndFigure(FigureEnd.Open);
                 sink.Close();
             }
-            t.DrawGeometry(geometry,ink,selected ? 2.6f : 1.65f,e.Edge.Dashed ? Dash() : null);
+            t.DrawGeometry(geometry,ink,collaboration ? 3.5f : selected ? 2.6f : 1.65f,e.Edge.Dashed ? Dash() : null);
         }
-        if (e.Edge.Direction != Direction.None) Arrow(t,p[^1],p[^2],ink);
-        if (e.Edge.Direction == Direction.Both) Arrow(t,p[0],p[1],ink);
+        if (e.Edge.Direction != Direction.None && !e.ToJunction) Arrow(t,p[^1],p[^2],ink);
+        if (e.Edge.Direction == Direction.Both && !e.FromJunction) Arrow(t,p[0],p[1],ink);
         if (selected)
         {
             if (e.Edge.FromSide != Side.Auto) Circle(t,p[0],4,GraphPainter.Accent,White);
