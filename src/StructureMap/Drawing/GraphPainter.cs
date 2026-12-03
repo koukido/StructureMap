@@ -23,6 +23,54 @@ internal static class GraphPainter
     internal static readonly Brush SharedInk = ColorOf("#42536A");
     private static readonly Brush Frame = ColorOf("#C7D4DD");
     private static readonly Brush Selection = ColorOf("#E4F4F0");
+    internal static readonly Brush TableBand = ColorOf("#F7F9FC");
+    internal static readonly Brush TableDivider = ColorOf("#E2E8EE");
+    internal static readonly Brush InputInk = ColorOf("#315FA6");
+    internal static readonly Brush OutputInk = ColorOf("#A45212");
+    internal static readonly Brush AnchorInk = ColorOf("#196982");
+    internal static readonly Brush GripInk = ColorOf("#536774");
+    internal static readonly Brush ToolInk = ColorOf("#315FA6");
+    internal static readonly Brush ToolFill = ColorOf("#18315FA6");
+    internal const double SocketRadius = 5;
+    internal const double AnchorRadius = 4.5, AnchorDotRadius = 1.55;
+    internal static Brush SocketInk(Port port) => port.Side==Side.Left ? InputInk : OutputInk;
+    internal static Brush TablePortInk(DiagramNode node,Port port) => !node.PlainTable ? SocketInk(port) :
+        port.Side is Side.Top or Side.Bottom ? NodeColor(NodeKind.InterfaceTable) : InputInk;
+    internal static bool OutputArrow(DiagramNode node,Port port) => !node.PlainTable && port.Side==Side.Right;
+    internal static Brush RowInk(InterfaceDirection direction) => direction switch
+    { InterfaceDirection.Input=>InputInk, InterfaceDirection.Output=>OutputInk, _=>NodeColor(NodeKind.InterfaceTable) };
+    internal static (Pt Top,Pt Tip,Pt Bottom) OutputMark(Pt p) =>
+        (p+new Pt(-1.25,-2.1),p+new Pt(1.2,0),p+new Pt(-1.25,2.1));
+    internal static IReadOnlyList<Port> BodyPorts(NodeKind kind) => kind==NodeKind.InterfaceTable ? [] : Routing.Ports;
+    internal static double RowNameX(Box box) => box.X+62;
+    internal static double RowNameX(DiagramNode node) => node.PlainTable ? node.X+10 : RowNameX(node.Bounds);
+    internal static bool PlainNode(DiagramNode node) => node.PlainTable || node.Kind==NodeKind.TextBox;
+    internal static double NodeRadius(DiagramNode node) => PlainNode(node) ? 2 : 7;
+    internal static Pt TitlePosition(DiagramNode node,Box box) => PlainNode(node) ? new(box.X+10,box.Y+7) : new(box.X+19,box.Y+24);
+    internal static string CellText(InterfaceRow row,int col) => col==0 ? row.Name :
+        row.Cells is { } cells && cells.Count>=col ? cells[col-1] : "";
+    internal static Box CellBox(DiagramNode node,Box bounds,int row,int column)
+    {
+        var width=bounds.Width/Math.Max(1,node.Columns?.Count??0);
+        return new(bounds.X+column*width,bounds.Y+PortLayout.HeaderFor(node)+row*PortLayout.RowHeight,width,PortLayout.RowHeight);
+    }
+    internal static IEnumerable<double> ColumnDividers(DiagramNode node,Box bounds)
+    {
+        if (node.Columns is not { Count:>1 } columns) yield break;
+        for (int i=1;i<columns.Count;i++) yield return bounds.X+i*bounds.Width/columns.Count;
+    }
+    internal static Box HeaderAccent(Box box,NodeKind kind) => new(box.X+8,box.Y+12,3,
+        kind==NodeKind.InterfaceTable ? 31 : box.Height-24);
+    internal static Box ResizeGrip(Box box,NodeKind kind,int corner=3)
+    {
+        var p=GraphCanvas.ResizePoint(box,kind,corner);
+        return new(p.X-5,p.Y-5,10,10);
+    }
+    internal static (Pt A,Pt B,Pt C,Pt D) GripMark(Box g) =>
+        (new(g.X+2.5,g.Bottom-3),new(g.Right-3,g.Y+2.5),new(g.X+5,g.Bottom-2.5),new(g.Right-2.5,g.Y+5));
+    internal static string VisibleDetail(DiagramNode node,bool selected) =>
+        string.IsNullOrWhiteSpace(node.Detail) && selected && node.Kind==NodeKind.InterfaceTable && !node.PlainTable
+            ? UiStrings.T("拖动圆点接线 · 双击名称编辑") : node.Detail;
     private static readonly Dictionary<(string Face,bool Bold),Typeface> Fonts=new();
     private static Typeface Face(bool bold)
     {
@@ -32,8 +80,8 @@ internal static class GraphPainter
                 bold?FontWeights.SemiBold:FontWeights.Normal,FontStretches.Normal));
         return result;
     }
-    private static readonly Brush[] Colors = [ColorOf("#087D70"), ColorOf("#3265A4"), ColorOf("#8B572A"), ColorOf("#59518E"), ColorOf("#587133"), ColorOf("#884A91"), ColorOf("#496076")];
-    private static readonly Brush[] Tints = [ColorOf("#E3F3EF"), ColorOf("#E8F0FA"), ColorOf("#F8EFE4"), ColorOf("#EFEDF8"), ColorOf("#EDF3E6"), ColorOf("#F7ECF9"), ColorOf("#E9EFF6")];
+    private static readonly Brush[] Colors = [ColorOf("#087D70"), ColorOf("#3265A4"), ColorOf("#8B572A"), ColorOf("#59518E"), ColorOf("#587133"), ColorOf("#884A91"), ColorOf("#496076"),ToolInk];
+    private static readonly Brush[] Tints = [ColorOf("#E3F3EF"), ColorOf("#E8F0FA"), ColorOf("#F8EFE4"), ColorOf("#EFEDF8"), ColorOf("#EDF3E6"), ColorOf("#F7ECF9"), ColorOf("#E9EFF6"),ColorOf("#F3F7FE")];
     private static readonly Brush[] LineColors = [ColorOf("#176AA1"),ColorOf("#087E74"),ColorOf("#8652A4"),ColorOf("#A15C13"),
         ColorOf("#6A771B"),ColorOf("#B04762"),ColorOf("#555FB2"),ColorOf("#236D90")];
     internal static Brush EdgeInk(int index) => LineColors[Math.Clamp(index,0,LineColors.Length-1)];
@@ -50,10 +98,10 @@ internal static class GraphPainter
     public static string KindName(NodeKind k) => k switch
     {
         NodeKind.Resource => UiStrings.T("资源"), NodeKind.Storage => UiStrings.T("存储"), NodeKind.Device => UiStrings.T("设备"), NodeKind.Note => UiStrings.T("概念"),
-        NodeKind.InterfaceTable => UiStrings.T("接口表"), NodeKind.Junction => UiStrings.T("分流点"), _ => UiStrings.T("模块")
+        NodeKind.InterfaceTable => UiStrings.T("接口表"), NodeKind.Junction => UiStrings.T("分流点"), NodeKind.TextBox=>UiStrings.T("文本框"), _ => UiStrings.T("模块")
     };
     internal static string InterfaceLabel(InterfaceDirection dir) => dir switch
-    { InterfaceDirection.Input=>UiStrings.T("输入"), InterfaceDirection.Output=>UiStrings.T("输出"), _=>UiStrings.T("双向") };
+    { InterfaceDirection.Input=>UiStrings.T("输入"), InterfaceDirection.Output=>UiStrings.T("输出"), InterfaceDirection.None=>UiStrings.T("无端口"), _=>UiStrings.T("双向") };
     public static string PageKindName(PageKind k) => k switch
     {
         PageKind.Physical => UiStrings.T("物理"), PageKind.MindMap => UiStrings.T("脑图"), PageKind.Free => UiStrings.T("通用"), _ => UiStrings.T("逻辑")
@@ -199,7 +247,7 @@ internal static class GraphPainter
                Face(bold), size, brush, dpi)
         { MaxTextWidth = Math.Max(1, width), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
 
-    public static void Node(DrawingContext dc, DiagramNode node, bool selected, bool hovered, bool ports, double dpi)
+    public static void Node(DrawingContext dc, DiagramNode node, bool selected, bool hovered, bool ports, double dpi,bool resize=false)
     {
         var r = node.Bounds;
         var accent = NodeColor(node.Kind);
@@ -208,33 +256,75 @@ internal static class GraphPainter
             dc.DrawEllipse(accent,new Pen(selected ? Accent : Brushes.White,2),W(r.Center),7,7);
             return;
         }
-        dc.DrawRoundedRectangle(selected ? Selection : Brushes.White, new Pen(selected ? Accent : hovered ? accent : Frame, selected ? 2 : 1.1), R(r), 7, 7);
-        dc.DrawRoundedRectangle(accent, null, new Rect(r.X+8,r.Y+12,3,r.Height-24), 1.5, 1.5);
-        var kind = Text(KindName(node.Kind), 10, accent, dpi, r.Width-38, true);
-        dc.DrawText(kind, new(r.X+19,r.Y+8));
+        var table=node.Kind==NodeKind.InterfaceTable;
+        var plain=PlainNode(node);
+        var radius=NodeRadius(node);
+        dc.DrawRoundedRectangle(selected && !table && !plain ? Selection : Brushes.White, new Pen(selected ? plain?ToolInk:Accent : hovered ? accent : Frame, selected ? 1.6 : 1.1), R(r),radius,radius);
+        if (!plain)
+        {
+            dc.DrawRoundedRectangle(accent,null,R(HeaderAccent(r,node.Kind)),1.5,1.5);
+            dc.DrawText(Text(KindName(node.Kind),10,accent,dpi,r.Width-38,true),new(r.X+19,r.Y+8));
+        }
         if (node.ChildPageId.HasValue)
             dc.DrawText(Text(UiStrings.T("子图 ›"),10,Accent,dpi,43,true),new(r.Right-46,r.Y+8));
-        dc.DrawText(Text(node.Title, 16, Ink, dpi, r.Width-41, true), new(r.X+19,r.Y+24));
-        if (node.Height >= 69 && !string.IsNullOrWhiteSpace(node.Detail))
-            dc.DrawText(Text(node.Detail, 11.5, Muted, dpi, r.Width-35), new(r.X+19,r.Y+50));
-        if (node.Kind == NodeKind.InterfaceTable)
+        if (!string.IsNullOrWhiteSpace(node.Title))
+            dc.DrawText(Text(node.Title,16,Ink,dpi,r.Width-32,!plain),W(TitlePosition(node,r)));
+        var detail=VisibleDetail(node,selected);
+        if (r.Height >= 69 && !node.PlainTable && !string.IsNullOrWhiteSpace(detail))
+            dc.DrawText(Text(detail, 11.5, Muted, dpi, r.Width-35), new(r.X+19,r.Y+50));
+        if (table)
         {
             for (var i=0;i<node.Interfaces.Count;i++)
             {
                 var row = node.Interfaces[i];
-                var y = r.Y + PortLayout.Header+i*PortLayout.RowHeight;
-                dc.DrawRectangle(i%2==0 ? NodeTint(node.Kind) : Brushes.White,new Pen(Frame,.65),
-                    new Rect(r.X+1,y,r.Width-2,PortLayout.RowHeight));
-                dc.DrawText(Text(InterfaceLabel(row.Direction)+"   "+row.Name,12,Ink,dpi,r.Width-38),new(r.X+17,y+5));
+                var y = r.Y + PortLayout.HeaderFor(node)+i*PortLayout.RowHeight;
+                if (i%2==0) dc.DrawRectangle(TableBand,null,new Rect(r.X+1,y,r.Width-2,PortLayout.RowHeight));
+                dc.DrawLine(new Pen(TableDivider,.8),new(r.X+1,y),new(r.Right-1,y));
+                if (!node.PlainTable)
+                {
+                    dc.DrawText(Text(InterfaceLabel(row.Direction),10,RowInk(row.Direction),dpi,42,true),new(r.X+17,y+6));
+                    dc.DrawText(Text(row.Name,12,Ink,dpi,r.Width-80),new(RowNameX(r),y+5));
+                }
+                else
+                    for (int j=0;j<Math.Max(1,node.Columns?.Count??0);j++)
+                    {
+                        var cell=CellBox(node,r,i,j);
+                        var value=CellText(row,j);
+                        if(value.Length>0) dc.DrawText(Text(value,12,Ink,dpi,cell.Width-14),new(cell.X+8,y+5));
+                    }
             }
+            foreach(var x in ColumnDividers(node,r))
+                dc.DrawLine(new Pen(TableDivider,1),new(x,r.Y+PortLayout.HeaderFor(node)),new(x,r.Bottom-1));
             foreach (var port in PortLayout.Rows(node,r))
-                dc.DrawEllipse(Brushes.White,new Pen(accent,1.6),W(Routing.Anchor(r,port)),5,5);
+            {
+                var p=Routing.Anchor(r,port);
+                var ink=TablePortInk(node,port);
+                dc.DrawEllipse(OutputArrow(node,port)?ink:Brushes.White,new Pen(ink,1.3),W(p),SocketRadius,SocketRadius);
+                if (OutputArrow(node,port))
+                {
+                    var (top,tip,bottom)=OutputMark(p);
+                    var mark=new Pen(Brushes.White,1.05);
+                    dc.DrawLine(mark,W(top),W(tip)); dc.DrawLine(mark,W(tip),W(bottom));
+                }
+            }
         }
         if (ports)
-            foreach (var side in Routing.Ports)
-                dc.DrawEllipse(Brushes.White, new Pen(Accent, 1.4), W(Routing.Anchor(r,side)), 4.5,4.5);
-        if (selected)
-            dc.DrawRoundedRectangle(Brushes.White, new Pen(Accent,1.2), new Rect(r.Right-17,r.Bottom-17,8,8), 2,2);
+            foreach (var side in BodyPorts(node.Kind))
+            {
+                var p=W(Routing.Anchor(r,side));
+                dc.DrawEllipse(Brushes.White,new Pen(AnchorInk,1.3),p,AnchorRadius,AnchorRadius);
+                dc.DrawEllipse(AnchorInk,null,p,AnchorDotRadius,AnchorDotRadius);
+            }
+        if (resize)
+        foreach(var corner in GraphCanvas.ResizeCorners(node.Kind))
+        {
+            var grip=ResizeGrip(r,node.Kind,corner);
+            var ink=new Pen(GripInk,1.1);
+            dc.DrawRoundedRectangle(Brushes.White,ink,R(grip),2,2);
+            if (!table) continue;
+            var (a,b,c,d)=GripMark(grip);
+            dc.DrawLine(ink,W(a),W(b)); dc.DrawLine(ink,W(c),W(d));
+        }
     }
 
     public static void Edge(DrawingContext dc, EdgeDrawing route, bool selected, double dpi)

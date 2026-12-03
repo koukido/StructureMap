@@ -31,11 +31,19 @@
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
+    <Style x:Key="RailButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="MinHeight" Value="44"/>
+      <Setter Property="Margin" Value="0,0,0,5"/>
+      <Setter Property="Padding" Value="2,4"/>
+      <Setter Property="FontSize" Value="10"/>
+      <Setter Property="Background" Value="#F1F4F8"/>
+      <Setter Property="BorderBrush" Value="#F1F4F8"/>
+    </Style>
   </Window.Resources>
   <Grid x:Name="Surface">
     <Grid.RowDefinitions>
       <RowDefinition Height="62"/>
-      <RowDefinition Height="54"/>
+      <RowDefinition Height="Auto" MinHeight="54"/>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="*"/>
@@ -73,32 +81,29 @@
         </StackPanel>
       </DockPanel>
     </Border>
-    <Border Grid.Row="1" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="14,0">
-      <DockPanel VerticalAlignment="Center">
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-          <ToggleButton x:Name="SnapCheck" Width="34" Height="31" Margin="0,0,4,0" VerticalAlignment="Center"
-              Click="SnapClick" ToolTip="{local:UiText '网格吸附 (G)'}" AutomationProperties.Name="{local:UiText '网格吸附'}">
-            <TextBlock Style="{StaticResource Icon}" Text="&#xE80A;"/>
-          </ToggleButton>
+    <Border Grid.Row="1" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="14,6">
+      <WrapPanel VerticalAlignment="Center">
+          <Button x:Name="UndoButton" Style="{StaticResource IconButton}" Click="UndoClick" ToolTip="{local:UiText '撤销 (Ctrl+Z)'}" AutomationProperties.Name="{local:UiText '撤销'}"><TextBlock Style="{StaticResource Icon}" Text="&#xE7A7;"/></Button>
+          <Button x:Name="RedoButton" Style="{StaticResource IconButton}" Click="RedoClick" ToolTip="{local:UiText '重做 (Ctrl+Y)'}" AutomationProperties.Name="{local:UiText '重做'}"><TextBlock Style="{StaticResource Icon}" Text="&#xE7A6;"/></Button>
+          <Border Width="1" Height="26" Background="{StaticResource Line}" Margin="8,2,12,2"/>
+          <Button x:Name="PlaceButton" Click="PlaceToolClick" ToolTip="{local:UiText '放置节点 (N)'}" Margin="0,0,5,0"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE710;" Margin="0,0,6,0"/><TextBlock Text="{local:UiText '节点'}"/></StackPanel></Button>
+          <ComboBox x:Name="NodeKindPicker" MinWidth="76" VerticalContentAlignment="Center" ToolTip="{local:UiText '新节点类型'}" Margin="0,0,9,0"/>
+          <ComboBox x:Name="DirectionPicker" MinWidth="91" VerticalContentAlignment="Center" ToolTip="{local:UiText '新连接的方向'}" Margin="0,0,9,0"/>
+          <Border Width="1" Height="26" Background="{StaticResource Line}" Margin="7,2,9,2"/>
+          <ToggleButton x:Name="SnapCheck" Height="31" Padding="8,0" Margin="0,0,4,0" VerticalAlignment="Center"
+              Click="SnapClick" Content="{local:UiText '网格吸附'}" ToolTip="{local:UiText '网格吸附 (G)'}"
+              AutomationProperties.Name="{local:UiText '网格吸附'}"/>
+          <ToggleButton x:Name="AutoAlignCheck" Height="31" Padding="8,0" Margin="0,0,4,0" VerticalAlignment="Center" IsChecked="True"
+              Click="SnapClick" Content="{local:UiText '自动对齐'}" AutomationProperties.Name="{local:UiText '自动对齐'}"/>
+          <Button x:Name="AlignButton" Height="31" Padding="8,0" Margin="0,0,4,0" VerticalAlignment="Center"
+              Click="AlignClick" Content="{local:UiText '对齐与分布'}"/>
           <Button Style="{StaticResource IconButton}" Click="FitClick" ToolTip="{local:UiText '适合画布 (F)'}" AutomationProperties.Name="{local:UiText '适合画布'}">
             <TextBlock Style="{StaticResource Icon}" Text="&#xE9A6;"/>
           </Button>
           <Button Style="{StaticResource IconButton}" Click="SampleClick" ToolTip="{local:UiText '打开资源流示例'}" AutomationProperties.Name="{local:UiText '资源流示例'}">
             <TextBlock Style="{StaticResource Icon}" Text="&#xE8A5;"/>
           </Button>
-        </StackPanel>
-        <StackPanel Orientation="Horizontal">
-          <Button x:Name="UndoButton" Style="{StaticResource IconButton}" Click="UndoClick" ToolTip="{local:UiText '撤销 (Ctrl+Z)'}" AutomationProperties.Name="{local:UiText '撤销'}"><TextBlock Style="{StaticResource Icon}" Text="&#xE7A7;"/></Button>
-          <Button x:Name="RedoButton" Style="{StaticResource IconButton}" Click="RedoClick" ToolTip="{local:UiText '重做 (Ctrl+Y)'}" AutomationProperties.Name="{local:UiText '重做'}"><TextBlock Style="{StaticResource Icon}" Text="&#xE7A6;"/></Button>
-          <Border Width="1" Background="{StaticResource Line}" Margin="8,2,12,2"/>
-          <Button x:Name="SelectButton" Click="SelectToolClick" ToolTip="{local:UiText '选择与移动 (Q)'}" Margin="0,0,5,0"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8B0;" Margin="0,0,6,0"/><TextBlock Text="{local:UiText '选择'}"/></StackPanel></Button>
-          <Button x:Name="PlaceButton" Click="PlaceToolClick" ToolTip="{local:UiText '放置节点 (N)'}" Margin="0,0,5,0"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE710;" Margin="0,0,6,0"/><TextBlock Text="{local:UiText '节点'}"/></StackPanel></Button>
-          <ComboBox x:Name="NodeKindPicker" MinWidth="76" VerticalContentAlignment="Center" ToolTip="{local:UiText '新节点类型'}" Margin="0,0,9,0"/>
-          <Button x:Name="ConnectButton" Click="ConnectToolClick" ToolTip="{local:UiText '点选或拖动连接两个节点 (C)'}" Margin="0,0,5,0"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE71B;" Margin="0,0,6,0"/><TextBlock Text="{local:UiText '连接'}"/></StackPanel></Button>
-          <ComboBox x:Name="DirectionPicker" MinWidth="91" VerticalContentAlignment="Center" ToolTip="{local:UiText '新连接的方向'}" Margin="0,0,9,0"/>
-          <Button x:Name="PanButton" Style="{StaticResource IconButton}" Click="PanToolClick" ToolTip="{local:UiText '平移 (H 或鼠标中键)'}" AutomationProperties.Name="{local:UiText '平移画布'}"><TextBlock Style="{StaticResource Icon}" Text="&#xE806;"/></Button>
-        </StackPanel>
-      </DockPanel>
+      </WrapPanel>
     </Border>
     <Border x:Name="DemoBar" Grid.Row="2" Visibility="Collapsed" Background="#E9F4EF" Padding="14,5"
             BorderBrush="#C7E2D4" BorderThickness="0,0,0,1">
@@ -113,10 +118,8 @@
     </Border>
     <Border Grid.Row="3" Background="#F6F8FA" Padding="12,5" BorderBrush="#D9E4EB" BorderThickness="0,0,0,1">
       <WrapPanel Orientation="Horizontal">
-        <Button Content="{local:UiText '＋ 节点'}" Click="SimpleNodeClick" Margin="0,0,6,0" ToolTip="{local:UiText '点这里，再点画布放置普通节点'}"/>
         <Button Content="{local:UiText '＋ 接口表'}" Click="InterfaceTableClick" Margin="0,0,6,0" ToolTip="{local:UiText '点这里，再点画布放置带输入、输出的表格'}"/>
         <Button x:Name="AddPortButton" Content="{local:UiText '＋ 接口行'}" Click="AddPortClick" Margin="0,0,6,0" ToolTip="{local:UiText '先点选一张接口表'}"/>
-        <Button Content="{local:UiText '连线'}" Click="ConnectToolClick" Margin="0,0,6,0" ToolTip="{local:UiText '可拖放两个接口，也可连普通节点'}"/>
         <Button x:Name="InsertJunctionButton" Content="{local:UiText '线上插分流点'}" Click="SplitLineClick" Margin="0,0,6,0" ToolTip="{local:UiText '选中连线后插入；也可在连线上右键'}"/>
         <Button Content="{local:UiText '编辑属性'}" Click="EditVisibleClick" Margin="0,0,6,0" ToolTip="{local:UiText '查看或编辑选中项；在这里创建子图、改接口名和方向'}"/>
         <Button x:Name="EditQueueToggle" Content="{local:UiText '暂停队列'}" Click="EditQueueClick" Margin="0,0,6,0" Visibility="Collapsed"/>
@@ -126,11 +129,35 @@
     </Border>
     <Grid Grid.Row="4">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition x:Name="OutlineColumn" Width="218"/>
+        <ColumnDefinition Width="68"/>
+        <ColumnDefinition x:Name="OutlineColumn" Width="0"/>
         <ColumnDefinition Width="*"/>
         <ColumnDefinition x:Name="InspectorColumn" Width="286"/>
       </Grid.ColumnDefinitions>
-      <Border Background="#F8FAFC" BorderThickness="0,0,1,0" BorderBrush="{StaticResource Line}" Padding="12,12">
+      <Border Background="#F1F4F8" BorderThickness="0,0,1,0" BorderBrush="{StaticResource Line}" Padding="5,9">
+        <StackPanel>
+          <Button x:Name="SelectButton" Style="{StaticResource RailButton}" Click="SelectToolClick"
+                  ToolTip="{local:UiText '选择与移动 (Q)'}" AutomationProperties.Name="{local:UiText '选择'}">
+            <StackPanel><TextBlock Style="{StaticResource Icon}" HorizontalAlignment="Center" Text="&#xE8B0;"/><TextBlock Margin="0,3,0,0" Text="{local:UiText '选择'}" HorizontalAlignment="Center"/></StackPanel>
+          </Button>
+          <Button x:Name="RectangleButton" Style="{StaticResource RailButton}" Click="RectangleToolClick"
+                  ToolTip="{local:UiText '在画布拖出矩形节点 (R)'}" AutomationProperties.Name="{local:UiText '矩形'}">
+            <StackPanel><Rectangle Width="14" Height="10" StrokeThickness="1.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/><TextBlock Margin="0,3,0,0" Text="{local:UiText '矩形'}" HorizontalAlignment="Center"/></StackPanel>
+          </Button>
+          <Button x:Name="ConnectButton" Style="{StaticResource RailButton}" Click="ConnectToolClick"
+                  ToolTip="{local:UiText '点选或拖动连接两个节点 (C)'}" AutomationProperties.Name="{local:UiText '连接'}">
+            <StackPanel><TextBlock Style="{StaticResource Icon}" HorizontalAlignment="Center" Text="&#xE71B;"/><TextBlock Margin="0,3,0,0" Text="{local:UiText '连接'}" HorizontalAlignment="Center"/></StackPanel>
+          </Button>
+          <Button x:Name="PanButton" Style="{StaticResource RailButton}" Click="PanToolClick"
+                  ToolTip="{local:UiText '平移 (H 或鼠标中键)'}" AutomationProperties.Name="{local:UiText '平移画布'}">
+            <StackPanel><TextBlock Style="{StaticResource Icon}" HorizontalAlignment="Center" Text="&#xE806;"/><TextBlock Margin="0,3,0,0" Text="{local:UiText '平移画布'}" HorizontalAlignment="Center"/></StackPanel>
+          </Button>
+          <Border Height="1" Background="{StaticResource Line}" Margin="6,4,6,9"/>
+          <ToggleButton x:Name="OutlineButton" MinHeight="34" Padding="3,0" FontSize="10" Click="ToggleOutline"
+                        Content="{local:UiText '目录'}" ToolTip="{local:UiText '显示或收起图页与节点目录'}"/>
+        </StackPanel>
+      </Border>
+      <Border x:Name="OutlinePanel" Grid.Column="1" Visibility="Collapsed" Background="#F8FAFC" BorderThickness="0,0,1,0" BorderBrush="{StaticResource Line}" Padding="12,12">
         <Grid>
           <Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition Height="165"/><RowDefinition Height="35"/><RowDefinition Height="36"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <DockPanel VerticalAlignment="Center">
@@ -154,7 +181,7 @@
           </ListBox>
         </Grid>
       </Border>
-      <Grid Grid.Column="1">
+      <Grid Grid.Column="2">
         <Grid.RowDefinitions><RowDefinition Height="64"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <Border Background="#FBFCFD" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="14,5">
           <DockPanel LastChildFill="True">
@@ -175,7 +202,7 @@
           <local:GraphCanvas x:Name="CanvasView" AutomationProperties.Name="结构图画布"/>
         </Grid>
       </Grid>
-      <Border Grid.Column="2" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0">
+      <Border Grid.Column="3" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0">
         <Grid>
           <Grid.RowDefinitions><RowDefinition Height="52"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="16,0">

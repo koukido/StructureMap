@@ -133,7 +133,7 @@ public static class LiveEdits
         var detail = Value(edit.Detail,240,node.Detail);
         var notes = Value(edit.Notes,4000,node.Notes);
         var kind = edit.Kind ?? node.Kind;
-        Require(Enum.IsDefined(kind) && (kind == NodeKind.InterfaceTable || node.Interfaces.Count == 0),
+        Require(Enum.IsDefined(kind) && (kind == NodeKind.InterfaceTable || node.Interfaces.Count == 0 && !node.PlainTable && node.Columns is null),
             "不支持该节点类型，或表格仍有接口。");
         var x = Number(edit.X ?? node.X,-999999,999999);
         var y = Number(edit.Y ?? node.Y,-999999,999999);

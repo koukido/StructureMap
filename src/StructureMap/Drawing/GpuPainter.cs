@@ -75,6 +75,16 @@ internal sealed class GpuPainter : IDisposable
         target.Transform = Matrix3x2.Identity;
         target.Clear(Value(GraphPainter.Paper));
         DrawGrid(target,width,height,canvas);
+        if (canvas.GuideX is double guideX)
+        {
+            double x=guideX*canvas.Zoom+canvas.Offset.X;
+            target.DrawLine(V(new(x,0)),V(new(x,height)),BrushFor(target,GraphCanvas.GuideInk),1.35f,Dash());
+        }
+        if (canvas.GuideY is double guideY)
+        {
+            double y=guideY*canvas.Zoom+canvas.Offset.Y;
+            target.DrawLine(V(new(0,y)),V(new(width,y)),BrushFor(target,GraphCanvas.GuideInk),1.35f,Dash());
+        }
         if (canvas.Page is { } page)
         {
             var z = (float)canvas.Zoom;
@@ -124,8 +134,13 @@ internal sealed class GpuPainter : IDisposable
 
             if (canvas.Draft is { } draft)
             {
-                target.DrawLine(V(draft.Start),V(draft.End),BrushFor(target,GraphPainter.Accent),1.6f,Dash());
-                Circle(target,draft.Start,4,GraphPainter.Accent,null);
+                target.DrawLine(V(draft.Start),V(draft.End),BrushFor(target,GraphPainter.ToolInk),1.5f);
+                Circle(target,draft.Start,3,GraphPainter.ToolInk,null);
+            }
+            if (canvas.RectangleDraft is { } preview)
+            {
+                target.FillRectangle(R(preview),BrushFor(target,GraphPainter.ToolFill));
+                target.DrawRectangle(R(preview),BrushFor(target,GraphPainter.ToolInk),1.4f);
             }
         }
         target.Transform = Matrix3x2.Identity;
@@ -138,10 +153,9 @@ internal sealed class GpuPainter : IDisposable
 
     private void DrawGrid(ID2D1RenderTarget t,double width,double height,GraphCanvas canvas)
     {
-        var step = GraphCanvas.GridStep*canvas.Zoom;
-        while (step < 8) step *= 2;
+        var step = canvas.VisibleGridStep*canvas.Zoom;
         var o = canvas.Offset;
-        var minor = BrushFor(t,GridMinor);
+        var minor = BrushFor(t,canvas.Snap?GraphCanvas.SnapGridInk:GridMinor);
         var major = BrushFor(t,GridMajor);
         var origin = BrushFor(t,GridOrigin);
         var ix = (long)Math.Ceiling(-o.X/step);
@@ -160,37 +174,78 @@ internal sealed class GpuPainter : IDisposable
             Circle(t,r.Center,7,color,selected ? GraphPainter.Accent : White);
             return;
         }
-        Round(t,r,7,selected ? SelectedFill : White,selected ? GraphPainter.Accent : hovered ? color : Border,selected ? 2 : 1.1f);
-        Round(t,new(r.X+8,r.Y+12,3,r.Height-24),1.5f,color,null,0);
-        Label(t,GraphPainter.KindName(n.Kind),new(r.X+19,r.Y+8),10,r.Width-38,color,true);
+        var table=n.Kind==NodeKind.InterfaceTable;
+        var plain=GraphPainter.PlainNode(n);
+        Round(t,r,(float)GraphPainter.NodeRadius(n),selected && !table && !plain ? SelectedFill : White,
+            selected ? plain?GraphPainter.ToolInk:GraphPainter.Accent : hovered ? color : Border,selected ? 1.6f : 1.1f);
+        if (!plain)
+        {
+            Round(t,GraphPainter.HeaderAccent(r,n.Kind),1.5f,color,null,0);
+            Label(t,GraphPainter.KindName(n.Kind),new(r.X+19,r.Y+8),10,r.Width-38,color,true);
+        }
         if (n.ChildPageId.HasValue)
             Label(t,UiStrings.T("子图 ›"),new(r.Right-47,r.Y+8),10,42,GraphPainter.Accent,true);
-        Label(t,n.Title,new(r.X+19,r.Y+24),16,r.Width-41,GraphPainter.Ink,true);
-        if (r.Height >= 69)
-            Label(t,n.Detail,new(r.X+19,r.Y+50),11.5f,r.Width-35,GraphPainter.Muted);
-        if (n.Kind == NodeKind.InterfaceTable)
+        Label(t,n.Title,GraphPainter.TitlePosition(n,r),16,r.Width-32,GraphPainter.Ink,!plain);
+        if (r.Height >= 69 && !n.PlainTable)
+            Label(t,GraphPainter.VisibleDetail(n,selected),new(r.X+19,r.Y+50),11.5f,r.Width-35,GraphPainter.Muted);
+        if (table)
         {
             for (var i=0;i<n.Interfaces.Count;i++)
             {
                 var row = n.Interfaces[i];
                 var reveal = canvas.PortReveal(n.Id,row.Id);
                 if (reveal <= 0) continue;
-                var y = r.Y+PortLayout.Header+i*PortLayout.RowHeight;
+                var y = r.Y+PortLayout.HeaderFor(n)+i*PortLayout.RowHeight;
                 if (reveal < 1) t.PushAxisAlignedClip(R(new(r.X,y-1,r.Width*reveal,PortLayout.RowHeight+2)),AntialiasMode.Aliased);
                 var band = new Box(r.X+1,y,r.Width-2,PortLayout.RowHeight);
-                t.FillRectangle(R(band),BrushFor(t,i%2==0 ? GraphPainter.NodeTint(n.Kind) : White));
-                t.DrawRectangle(R(band),BrushFor(t,Border),.65f);
-                Label(t,GraphPainter.InterfaceLabel(row.Direction),new(r.X+17,y+6),10,40,color,true);
-                Label(t,row.Name,new(r.X+62,y+5),12,r.Width-80,GraphPainter.Ink);
+                if (i%2==0) t.FillRectangle(R(band),BrushFor(t,GraphPainter.TableBand));
+                t.DrawLine(V(new(r.X+1,y)),V(new(r.Right-1,y)),BrushFor(t,GraphPainter.TableDivider),.8f);
+                if (!n.PlainTable)
+                {
+                    Label(t,GraphPainter.InterfaceLabel(row.Direction),new(r.X+17,y+6),10,40,GraphPainter.RowInk(row.Direction),true);
+                    Label(t,row.Name,new(GraphPainter.RowNameX(r),y+5),12,r.Width-80,GraphPainter.Ink);
+                }
+                else
+                    for (int j=0;j<Math.Max(1,n.Columns?.Count??0);j++)
+                    {
+                        var cell=GraphPainter.CellBox(n,r,i,j);
+                        Label(t,GraphPainter.CellText(row,j),new(cell.X+8,y+5),12,cell.Width-14,GraphPainter.Ink);
+                    }
                 if (reveal < 1) t.PopAxisAlignedClip();
             }
+            foreach(var x in GraphPainter.ColumnDividers(n,r))
+                t.DrawLine(V(new(x,r.Y+PortLayout.HeaderFor(n))),V(new(x,r.Bottom-1)),BrushFor(t,GraphPainter.TableDivider),1);
             foreach (var port in PortLayout.Rows(n,r))
-                if (canvas.PortReveal(n.Id,port.RowId!.Value) >= 1)
-                    Circle(t,Routing.Anchor(r,port),5,White,color);
+                if (n.Columns?.Any(col=>col.Id==port.RowId)==true || canvas.PortReveal(n.Id,port.RowId!.Value) >= 1)
+                {
+                    var p=Routing.Anchor(r,port);
+                    var ink=GraphPainter.TablePortInk(n,port);
+                    Circle(t,p,(float)GraphPainter.SocketRadius,GraphPainter.OutputArrow(n,port)?ink:White,ink);
+                    if (GraphPainter.OutputArrow(n,port))
+                    {
+                        var (top,tip,bottom)=GraphPainter.OutputMark(p);
+                        var mark=BrushFor(t,White);
+                        t.DrawLine(V(top),V(tip),mark,1.05f); t.DrawLine(V(tip),V(bottom),mark,1.05f);
+                    }
+                }
         }
-        if (selected || hovered)
-            foreach (var p in Routing.Ports) Circle(t,Routing.Anchor(r,p),4.5f,White,GraphPainter.Accent);
-        if (selected) Round(t,new(r.Right-17,r.Bottom-17,8,8),2,White,GraphPainter.Accent,1.2f);
+        if (canvas.ShowsBodyPorts(n.Id))
+            foreach (var port in GraphPainter.BodyPorts(n.Kind))
+            {
+                var p=Routing.Anchor(r,port);
+                Circle(t,p,(float)GraphPainter.AnchorRadius,White,GraphPainter.AnchorInk);
+                Circle(t,p,(float)GraphPainter.AnchorDotRadius,GraphPainter.AnchorInk,null);
+            }
+        if (canvas.ShowsResize(n.Id))
+        foreach(var corner in GraphCanvas.ResizeCorners(n.Kind))
+        {
+            var grip=GraphPainter.ResizeGrip(r,n.Kind,corner);
+            var ink=BrushFor(t,GraphPainter.GripInk);
+            Round(t,grip,2,White,GraphPainter.GripInk,1.1f);
+            if (!table) continue;
+            var (a,b,c,d)=GraphPainter.GripMark(grip);
+            t.DrawLine(V(a),V(b),ink,1.1f); t.DrawLine(V(c),V(d),ink,1.1f);
+        }
     }
 
     private void DrawEdge(ID2D1RenderTarget t, EdgeDrawing e,bool selected,bool collaboration,double reveal)

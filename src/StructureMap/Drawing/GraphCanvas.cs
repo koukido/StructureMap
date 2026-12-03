@@ -5,11 +5,11 @@ using StructureMap.Core;
 
 namespace StructureMap;
 
-public enum Tool { Select, Place, Connect, Pan }
+public enum Tool { Select, Place, Connect, Pan, Rectangle }
 
 public sealed partial class GraphCanvas : FrameworkElement
 {
-    private enum Gesture { Idle, Move, Resize, Box, Pan, Link }
+    private enum Gesture { Idle, Move, Resize, Box, Pan, Link, Rectangle }
     private static readonly Brush BoxFill = GraphPainter.ColorOf("#22087D70");
     private Gesture _gesture;
     private Pt _origin, _mouse, _panStart;
@@ -33,7 +33,7 @@ public sealed partial class GraphCanvas : FrameworkElement
     }
 
     public DiagramPage? Page { get; private set; }
-    internal bool IsManipulating => _gesture != Gesture.Idle || _contextMenuOpen || _linkFrom.HasValue;
+    internal bool IsManipulating => _gesture != Gesture.Idle || _contextMenuOpen || _linkFrom.HasValue || _inlineEditor is not null;
     internal LiveMark? CollaborationMark { get; set; }
     public HashSet<Guid> Nodes { get; } = [];
     public Guid? EdgeId { get; private set; }
@@ -56,7 +56,7 @@ public sealed partial class GraphCanvas : FrameworkElement
             if (_tool == value) return;
             CancelGesture();
             _tool = value;
-            Cursor = value switch { Tool.Pan => Cursors.Hand, Tool.Connect or Tool.Place => Cursors.Cross, _ => Cursors.Arrow };
+            Cursor = value switch { Tool.Pan => Cursors.Hand, Tool.Connect or Tool.Place or Tool.Rectangle => Cursors.Cross, _ => Cursors.Arrow };
             ToolChanged?.Invoke();
             Redraw();
         }
@@ -130,8 +130,7 @@ public sealed partial class GraphCanvas : FrameworkElement
         {
             if (_linkFrom is not Guid id || Page?.Nodes.FirstOrDefault(n => n.Id == id) is not { } n) return null;
             var tip = ToWorld(_mouse);
-            var port = _linkPort.Side == Side.Auto ? new Port(Routing.Facing(n.Bounds,tip)) : _linkPort;
-            return (Routing.Anchor(n.Bounds,port),tip);
+            return (_linkPort.Side==Side.Auto ? n.Bounds.Center : Routing.Anchor(n.Bounds,_linkPort),tip);
         }
     }
     internal event Action? FrameRequested;
@@ -141,7 +140,7 @@ public sealed partial class GraphCanvas : FrameworkElement
         if (HardwareCanvas) FrameRequested?.Invoke();
         else InvalidateVisual();
     }
-    private double GridPosition(double d) => Math.Clamp(Snap ? Math.Round(d / GridStep) * GridStep : d,-999999,999999);
+    private double GridPosition(double d) => Math.Clamp(Snap ? RoundGrid(d) : d,-1000000,1000000);
 
     public void FocusNode(Guid id)
     {
@@ -175,13 +174,18 @@ public sealed partial class GraphCanvas : FrameworkElement
         dc.DrawRectangle(GraphPainter.Paper,null,screen);
         if (ActualWidth <= 0 || ActualHeight <= 0) return;
         dc.PushClip(new RectangleGeometry(screen));
-        var step = GridStep * _scale;
-        while (step < 9) step *= 2;
-        var gridPen = new Pen(GraphPainter.Grid,.65);
+        var step = VisibleGridStep * _scale;
+        var gridPen = new Pen(includeTools && Snap ? SnapGridInk : GraphPainter.Grid,.65);
         for (var y = (_offset.Y % step + step) % step; y < ActualHeight; y += step)
             dc.DrawLine(gridPen,new(0,y),new(ActualWidth,y));
         for (var x = (_offset.X % step + step) % step; x < ActualWidth; x += step)
             dc.DrawLine(gridPen,new(x,0),new(x,ActualHeight));
+        if (includeTools)
+        {
+            var pen=new Pen(GuideInk,1.35){DashStyle=DashStyles.Dash};
+            if (GuideX is double x) { x=x*Zoom+Offset.X; dc.DrawLine(pen,new(x,0),new(x,ActualHeight)); }
+            if (GuideY is double y) { y=y*Zoom+Offset.Y; dc.DrawLine(pen,new(0,y),new(ActualWidth,y)); }
+        }
 
         if (Page is not null)
         {
@@ -194,7 +198,7 @@ public sealed partial class GraphCanvas : FrameworkElement
                 foreach (var n in Page.Nodes)
                 {
                     var sel = Nodes.Contains(n.Id);
-                    GraphPainter.Node(dc,n,sel,_hover == n.Id || _linkFrom == n.Id,sel || _hover == n.Id,dpi);
+                    GraphPainter.Node(dc,n,sel,_hover == n.Id || _linkFrom == n.Id,ShowsBodyPorts(n.Id),dpi,ShowsResize(n.Id));
                 }
                 if (CollaborationMark?.Bounds is Box mark)
                 {
@@ -206,9 +210,11 @@ public sealed partial class GraphCanvas : FrameworkElement
                 if (Draft is { } draft)
                 {
                     var (p,tip) = draft;
-                    dc.DrawLine(new Pen(GraphPainter.Accent,1.6) { DashStyle = DashStyles.Dash },GraphPainter.W(p),GraphPainter.W(tip));
-                    dc.DrawEllipse(GraphPainter.Accent,null,GraphPainter.W(p),4.4,4.4);
+                    dc.DrawLine(new Pen(GraphPainter.ToolInk,1.5),GraphPainter.W(p),GraphPainter.W(tip));
+                    dc.DrawEllipse(GraphPainter.ToolInk,null,GraphPainter.W(p),3,3);
                 }
+                if (RectangleDraft is { } preview)
+                    dc.DrawRectangle(GraphPainter.ToolFill,new Pen(GraphPainter.ToolInk,1.4),GraphPainter.R(preview));
             }
             if (Page.Nodes.Count == 0)
             {
@@ -226,7 +232,7 @@ public sealed partial class GraphCanvas : FrameworkElement
         dc.Pop();
     }
 
-    private DiagramNode? FindNode(Pt p) => Page?.Nodes.LastOrDefault(n => n.Bounds.Contains(p));
+    private DiagramNode? FindNode(Pt p) => Page?.Nodes.LastOrDefault(n => n.Bounds.Inflate(1e-6).Contains(p));
     private DiagramEdge? FindEdge(Pt p)
     {
         if (Page is null) return null;
@@ -281,24 +287,32 @@ public sealed partial class GraphCanvas : FrameworkElement
     {
         if (Page is null) return (null,new(Side.Auto));
         var hit = ((DiagramNode?)null,new Port(Side.Auto));
-        var best = 9 / _scale;
+        var best = double.PositiveInfinity;
         foreach (var n in Enumerable.Reverse(Page.Nodes))
         {
+            // A fixed screen-space hit radius must not occupy the whole
+            // node when zoomed out; otherwise normal drags start a link.
+            var b=n.Bounds;
+            var limit=Math.Min(Math.Max(9/_scale,GraphPainter.SocketRadius+.65),
+                Math.Min(PortLayout.RowHeight*.42,Math.Min(b.Width,b.Height)*.25));
             foreach (var port in PortLayout.Rows(n,n.Bounds))
             {
                 var distance = (Routing.Anchor(n.Bounds,port) - world).Length;
-                if (distance < best) { best=distance; hit=(n,port); }
+                if (distance < best && distance < limit) { best=distance; hit=(n,port); }
             }
         }
         if (hit.Item1 is not null) return hit;
-        best = 8 / _scale;
+        if (restricted && Mode!=Tool.Connect) return hit;
+        best = double.PositiveInfinity;
         foreach (var n in Enumerable.Reverse(Page.Nodes))
         {
             if (restricted && !Nodes.Contains(n.Id) && _hover != n.Id) continue;
-            foreach (var port in Routing.Ports)
+            var b=n.Bounds;
+            var limit=Math.Min(Math.Max(8/_scale,GraphPainter.AnchorRadius+.65),Math.Min(b.Width,b.Height)*.25);
+            foreach (var port in GraphPainter.BodyPorts(n.Kind))
             {
                 var distance = (Routing.Anchor(n.Bounds,port) - world).Length;
-                if (distance < best) { best=distance; hit=(n,port); }
+                if (distance < best && distance < limit) { best=distance; hit=(n,port); }
             }
         }
         return hit;
@@ -314,7 +328,7 @@ public sealed partial class GraphCanvas : FrameworkElement
         Mode = Tool.Select;
         SelectNodes([n.Id]);
         Commit();
-        if (rename) EditName?.Invoke();
+        if (rename && kind!=NodeKind.Junction) BeginInlineEdit(n,InlineField.Title);
     }
 
     private DiagramNode MakeNode(Pt world,NodeKind kind)
@@ -323,9 +337,12 @@ public sealed partial class GraphCanvas : FrameworkElement
         if (kind == NodeKind.InterfaceTable)
         {
             n.Width = 290;
-            n.Interfaces.Add(new() { Name = UiStrings.T("输入 1"), Direction = InterfaceDirection.Input });
-            n.Interfaces.Add(new() { Name = UiStrings.T("输出 1"), Direction = InterfaceDirection.Output });
+            n.Title="";
+            n.PlainTable=true;
+            for (int i=0;i<3;i++) n.Interfaces.Add(new() { Name="",Direction=InterfaceDirection.None });
+            n.Columns=[new() { Name="",Direction=InterfaceDirection.None }];
         }
+        if (kind==NodeKind.TextBox) n.Title="";
         n.X = GridPosition(world.X-n.Bounds.Width*.5);
         n.Y = GridPosition(world.Y-n.Bounds.Height*.5);
         return n;
@@ -334,14 +351,16 @@ public sealed partial class GraphCanvas : FrameworkElement
     private bool Link(DiagramNode to,Port toPort)
     {
         if (Page is null || _linkFrom is not Guid from || from == to.Id || Page.Edges.Count >= 12000 ||
-            !Page.Nodes.Any(n=>n.Id==from) || !Page.Nodes.Contains(to)) return false;
+            Page.Nodes.FirstOrDefault(n=>n.Id==from) is not { } fromNode || !Page.Nodes.Contains(to)) return false;
         var srcId = from;
         var dstId = to.Id;
         var src = _linkPort;
         var dst = toPort;
-        if ((src.RowId.HasValue && src.Side == Side.Left) || (dst.RowId.HasValue && dst.Side == Side.Right))
-            (srcId,dstId,src,dst) = (dstId,srcId,dst,src);
-        if (src.RowId.HasValue && src.Side != Side.Right || dst.RowId.HasValue && dst.Side != Side.Left) return false;
+        var legacySrc=src.RowId.HasValue&&!fromNode.PlainTable;
+        var legacyDst=dst.RowId.HasValue&&!to.PlainTable;
+        if (legacySrc && src.Side==Side.Left || legacyDst && dst.Side==Side.Right)
+            (srcId,dstId,src,dst,legacySrc,legacyDst)=(dstId,srcId,dst,src,legacyDst,legacySrc);
+        if (legacySrc && src.Side!=Side.Right || legacyDst && dst.Side!=Side.Left) return false;
         var e = Page.Connect(srcId,dstId,src.Side,dst.Side);
         e.FromOffset = src.Offset;
         e.ToOffset = dst.Offset;
@@ -365,23 +384,37 @@ public sealed partial class GraphCanvas : FrameworkElement
         var world = ToWorld(screen);
         if (Mode == Tool.Pan) { BeginPan(screen); return true; }
         if (Mode == Tool.Place) { AddAt(world); return false; }
+        if (Mode == Tool.Rectangle)
+        {
+            if (Page.Nodes.Count>=5000) return false;
+            SelectNodes([]);
+            _rectangle=null;
+            _gesture=Gesture.Rectangle;
+            return true;
+        }
 
         var node = FindNode(world);
-        if (Mode == Tool.Select && !extended && clicks > 1 && node?.ChildPageId is not null)
+        if (Mode == Tool.Select && !extended && clicks > 1 && node is not null)
         {
-            EnterChild?.Invoke(node);
+            if (InterfaceRowAt(node,world) is { } row && (node.PlainTable || world.X>=GraphPainter.RowNameX(node)-4 && world.X<node.Bounds.Right-13))
+                BeginInlineEdit(node,InlineField.PortName,row,ColumnAt(node,world));
+            else if (node.ChildPageId.HasValue) EnterChild?.Invoke(node);
+            else if (node.Kind!=NodeKind.Junction)
+                BeginInlineEdit(node,node.Kind!=NodeKind.TextBox && !node.PlainTable && world.X>=node.X+15 && world.Y-node.Y is >=47 and <=67 && node.Bounds.Height>=69
+                    ? InlineField.Detail : InlineField.Title);
             return false;
         }
         if (Mode == Tool.Select && !extended && Nodes.Count == 1 &&
             Page.Nodes.FirstOrDefault(n => Nodes.Contains(n.Id)) is { } resize &&
-            resize.Kind != NodeKind.Junction &&
-            (world - ResizePoint(resize.Bounds)).Length <= 7 / _scale)
+            FindResizeGrip(resize,world) is var corner && corner>=0)
         {
             _sizeStart = resize.Bounds; _resizeStored=new(resize.Width,resize.Height);
-            _sizeNode = resize.Id; _gesture = Gesture.Resize;
+            _sizeNode = resize.Id; _sizeCorner=corner; _gesture = Gesture.Resize;
             return true;
         }
         var port = FindPort(world,Mode == Tool.Select);
+        if (Mode==Tool.Connect && _linkFrom is null && node is null && port.Node is null && FindEdge(world) is { } existing)
+        { Mode=Tool.Select; SelectEdge(existing.Id); return false; }
         if (Mode == Tool.Connect && _linkFrom is not null && (port.Node ?? node) is { } target && target.Id != _linkFrom)
         {
             Link(target,port.Port);
@@ -404,12 +437,6 @@ public sealed partial class GraphCanvas : FrameworkElement
 
         if (node is not null)
         {
-            if (clicks > 1)
-            {
-                SelectNodes([node.Id]);
-                EditName?.Invoke();
-                return false;
-            }
             if (extended)
             {
                 if (!Nodes.Add(node.Id)) { Nodes.Remove(node.Id); NotifySelection(); return false; }
@@ -422,6 +449,7 @@ public sealed partial class GraphCanvas : FrameworkElement
             _moveAnchor = _start[node.Id];
             _moveMin = new(_start.Values.Min(n=>n.X),_start.Values.Min(n=>n.Y));
             _moveMax = new(_start.Values.Max(n=>n.X),_start.Values.Max(n=>n.Y));
+            RememberAlignmentTargets();
             _gesture = Gesture.Move;
             return true;
         }
@@ -438,28 +466,31 @@ public sealed partial class GraphCanvas : FrameworkElement
         return true;
     }
 
-    internal void MovePointer(Pt p)
+    internal void MovePointer(Pt p,bool bypassSnap=false)
     {
         _mouse = p;
         if (Page is null) return;
         var delta = p - _origin;
         if (_gesture == Gesture.Pan) { _offset = _panStart + delta; UpdateView(); return; }
+        if (_gesture == Gesture.Rectangle)
+        {
+            if (delta.Length>=4 || _rectangle.HasValue) PreviewRectangle(p,bypassSnap);
+            Redraw();
+            return;
+        }
         var world = ToWorld(p);
         if (_gesture == Gesture.Move && (_moved || delta.Length >= 4) && _start.Count > 0)
         {
             _moved = true;
-            var d = delta * (1/_scale);
-            var dx = Math.Clamp(GridPosition(_moveAnchor.X+d.X)-_moveAnchor.X,-1000000-_moveMin.X,1000000-_moveMax.X);
-            var dy = Math.Clamp(GridPosition(_moveAnchor.Y+d.Y)-_moveAnchor.Y,-1000000-_moveMin.Y,1000000-_moveMax.Y);
+            var d = AlignDrag(delta*(1/_scale),bypassSnap);
             foreach (var n in Page.Nodes)
                 if (_start.TryGetValue(n.Id,out var old))
-                { n.X = old.X+dx; n.Y = old.Y+dy; }
+                { n.X = old.X+d.X; n.Y = old.Y+d.Y; }
         }
         if (_gesture == Gesture.Resize && (_moved || delta.Length >= 4) && Page.Nodes.FirstOrDefault(n => n.Id == _sizeNode) is { } r)
         {
             _moved = true;
-            r.Width = Math.Clamp(GridPosition(_sizeStart.Width+delta.X/_scale),92,2000);
-            r.Height = Math.Clamp(GridPosition(_sizeStart.Height+delta.Y/_scale),60,2000);
+            ApplyResize(r,delta,bypassSnap);
         }
         var next = (FindPort(world,true).Node ?? FindNode(world))?.Id;
         if (_hover != next || _gesture != Gesture.Idle || _linkFrom is not null)
@@ -469,13 +500,17 @@ public sealed partial class GraphCanvas : FrameworkElement
         }
     }
 
-    internal void EndPointer(Pt screen)
+    internal void EndPointer(Pt screen,bool bypassSnap=false)
     {
         if (Page is null) return;
-        MovePointer(screen);
+        MovePointer(screen,bypassSnap);
         var op = _gesture;
         _gesture = Gesture.Idle;
-        if (_moved && (op is Gesture.Move or Gesture.Resize)) Commit();
+        ClearAlignmentGuides();
+        if (op==Gesture.Rectangle) FinishRectangle(screen);
+        if (_moved && (op==Gesture.Move&&Page.Nodes.Any(n=>_start.TryGetValue(n.Id,out var old)&&(n.X!=old.X||n.Y!=old.Y)) ||
+            op==Gesture.Resize&&Page.Nodes.FirstOrDefault(n=>n.Id==_sizeNode) is { } resized&&
+            (resized.Width!=_resizeStored.X||resized.Height!=_resizeStored.Y||resized.X!=_sizeStart.X||resized.Y!=_sizeStart.Y))) Commit();
         if (op == Gesture.Box && (screen - _origin).Length > 4)
         {
             var rect = Box.Between(ToWorld(_origin),ToWorld(screen));
@@ -504,18 +539,20 @@ public sealed partial class GraphCanvas : FrameworkElement
         Redraw();
     }
 
-    internal static Pt ResizePoint(Box box) => new(box.Right-13,box.Bottom-13);
     internal void BeginPan(Pt screen) { _origin = screen; _panStart = _offset; _gesture = Gesture.Pan; }
     internal void EndHover() { if (_gesture == Gesture.Idle) { _hover = null; Redraw(); } }
 
     public void CancelGesture()
     {
+        FinishInlineEdit(false);
         if (Page is not null && _gesture == Gesture.Move)
             foreach (var n in Page.Nodes)
                 if (_start.TryGetValue(n.Id,out var p)) { n.X = p.X; n.Y = p.Y; }
         if (Page is not null && _gesture == Gesture.Resize && Page.Nodes.FirstOrDefault(n => n.Id == _sizeNode) is { } r)
-        { r.Width = _resizeStored.X; r.Height = _resizeStored.Y; }
+        { (r.X,r.Y,r.Width,r.Height)=(_sizeStart.X,_sizeStart.Y,_resizeStored.X,_resizeStored.Y); }
+        _rectangle=null;
         _gesture = Gesture.Idle;
+        ClearAlignmentGuides();
         _linkFrom = null;
         _returnTool = null;
         if (IsMouseCaptured) ReleaseMouseCapture();
@@ -534,12 +571,12 @@ public sealed partial class GraphCanvas : FrameworkElement
         e.Handled = true;
     }
 
-    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); MovePointer(P(e.GetPosition(this))); }
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); MovePointer(P(e.GetPosition(this)),BypassSnap); }
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
         base.OnMouseUp(e);
         if (e.ChangedButton != MouseButton.Left && e.ChangedButton != MouseButton.Middle) return;
-        EndPointer(P(e.GetPosition(this)));
+        EndPointer(P(e.GetPosition(this)),BypassSnap);
         if (IsMouseCaptured) ReleaseMouseCapture();
         e.Handled = true;
     }

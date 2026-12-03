@@ -54,8 +54,8 @@ public partial class MainWindow
         if (Current.Nodes.FirstOrDefault(n => CanvasView.Nodes.Contains(n.Id)) is { } node)
         {
             InspectorType.Text = UiStrings.T("节点");
-            _nameEditor = TextField(UiStrings.T("节点名称"), node.Title, 120, s => node.Title = s, fallback:UiStrings.T("未命名节点"));
-            ChoiceField(UiStrings.T("类型"), node.Interfaces.Count > 0 ? [NodeKind.InterfaceTable] : Enum.GetValues<NodeKind>(),
+            _nameEditor = TextField(UiStrings.T("节点名称"), node.Title, 120, s => node.Title = s, fallback:GraphPainter.PlainNode(node)?null:UiStrings.T("未命名节点"));
+            ChoiceField(UiStrings.T("类型"), node.Interfaces.Count > 0 || node.PlainTable ? [NodeKind.InterfaceTable] : Enum.GetValues<NodeKind>(),
                 GraphPainter.KindName,node.Kind,x => node.Kind = x,rebuild:true);
             TextField(UiStrings.T("摘要"), node.Detail, 240, s => node.Detail = s);
             TextField(UiStrings.T("备注"), node.Notes, 4000, s => node.Notes = s, multiline:true);
@@ -88,7 +88,7 @@ public partial class MainWindow
         if (rowId is Guid id)
         {
             var n = Current.Nodes.First(x=>x.Id == (start ? edge.From : edge.To));
-            LabelField(UiStrings.F("{0}接口 · {1}", name, n.Interfaces.First(p=>p.Id == id).Name));
+            LabelField(UiStrings.F("{0}接口 · {1}", name, n.Interfaces.Concat(n.Columns??[]).FirstOrDefault(p=>p.Id==id)?.Name ?? ""));
             return;
         }
         var toggle = new CheckBox

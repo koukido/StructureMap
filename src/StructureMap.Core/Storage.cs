@@ -74,7 +74,7 @@ public static class DocumentFile
                 p.Nodes.Count > 5000 || p.Edges.Count > 12000)
                 throw new InvalidDataException(L10n.T("图页信息或图元数量有误。"));
             var nodes = new HashSet<Guid>();
-            var ports = new Dictionary<Guid,Dictionary<Guid,InterfaceDirection>>();
+            var ports = new Dictionary<Guid,HashSet<(Guid,Side)>>();
             foreach (var n in p.Nodes)
             {
                 if (n is null || n.Id == Guid.Empty || !nodes.Add(n.Id) || !Enum.IsDefined(n.Kind) ||
@@ -85,13 +85,18 @@ public static class DocumentFile
                     throw new InvalidDataException(L10n.T("子图 ID 无效或被多个节点引用。"));
                 if (n.Interfaces is null || n.Interfaces.Count > PortLayout.MaxRows || (n.Interfaces.Count > 0 && n.Kind != NodeKind.InterfaceTable))
                     throw new InvalidDataException(L10n.T("接口列表不合法。"));
-                if (n.Interfaces.Count > 0)
+                if ((n.Columns is not null || n.PlainTable) && n.Kind!=NodeKind.InterfaceTable ||
+                    n.Columns is { Count:>PortLayout.MaxColumns } || n.Columns is { Count:>0 } && !n.PlainTable)
+                    throw new InvalidDataException(L10n.T("接口列表不合法。"));
+                if (n.Interfaces.Count > 0 || n.Columns is { Count:>0 })
                 {
-                    var rows = new Dictionary<Guid,InterfaceDirection>();
-                    foreach (var row in n.Interfaces)
+                    var ids = new HashSet<Guid>();
+                    foreach (var row in n.Interfaces.Concat(n.Columns ?? []))
                         if (row is null || row.Id == Guid.Empty || !Valid(row.Name,100) || !Enum.IsDefined(row.Direction) ||
-                            !rows.TryAdd(row.Id,row.Direction)) throw new InvalidDataException(L10n.T("接口数据不合法。"));
-                    ports.Add(n.Id,rows);
+                            !ids.Add(row.Id) || row.Cells is { } cells &&
+                            (cells.Count>PortLayout.MaxColumns-1 || cells.Any(cell=>!Valid(cell,100))))
+                            throw new InvalidDataException(L10n.T("接口数据不合法。"));
+                    ports.Add(n.Id,PortLayout.Rows(n,n.Bounds).Select(port=>(port.RowId!.Value,port.Side)).ToHashSet());
                 }
             }
             var edges = new HashSet<Guid>();
@@ -107,9 +112,7 @@ public static class DocumentFile
                     throw new InvalidDataException(L10n.T("连接数据有误：关系必须指向同一图页中的两个节点。"));
             }
             bool ValidPort(Guid node,Guid? row,Side side) => row is null ||
-                (ports.TryGetValue(node,out var rows) && rows.TryGetValue(row.Value,out var direction) &&
-                    (side == Side.Left && direction != InterfaceDirection.Output ||
-                     side == Side.Right && direction != InterfaceDirection.Input));
+                (ports.TryGetValue(node,out var rows) && rows.Contains((row.Value,side)));
         }
         foreach (var child in owners.Keys)
         {

@@ -242,10 +242,14 @@ public partial class MainWindow
         ApplyCompactLayout();
     }
 
+    private void ToggleOutline(object sender,RoutedEventArgs e) => ApplyCompactLayout();
+
     private void ApplyCompactLayout()
     {
         PanelButton.Visibility = _compact ? Visibility.Visible : Visibility.Collapsed;
-        OutlineColumn.Width = new GridLength(_compact ? 0 : 218);
+        var outline=OutlineButton.IsChecked==true;
+        OutlineColumn.Width = new GridLength(outline ? (_compact ? 156 : 195) : 0);
+        OutlinePanel.Visibility = outline ? Visibility.Visible : Visibility.Collapsed;
         InspectorColumn.Width = new GridLength(_compact ? (_showCompactPanels ? 225 : 0) : 286);
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(FitCurrentPage));
     }

@@ -28,19 +28,27 @@ public partial class MainWindow
 
     private void AddPortClick(object sender,RoutedEventArgs e)
     {
-        if (SelectedTable is { } table) AddPort(table);
+        if (SelectedTable is { } table) AddPort(table,table.PlainTable?InterfaceDirection.None:InterfaceDirection.Input);
     }
 
-    private void AddPort(DiagramNode table)
+    private void AddPort(DiagramNode table,InterfaceDirection direction=InterfaceDirection.Input)
     {
         if (table.Interfaces.Count >= PortLayout.MaxRows) return;
-        table.Interfaces.Add(new() { Name = UiStrings.F("接口 {0}", table.Interfaces.Count+1), Direction = InterfaceDirection.Input });
+        var label=direction switch { InterfaceDirection.Output=>"输出 {0}",InterfaceDirection.Input=>"输入 {0}",_=>"接口 {0}" };
+        var index=1;
+        while (table.Interfaces.Any(row=>row.Name==UiStrings.F(label,index))) index++;
+        table.Interfaces.Add(new() { Name = table.PlainTable?"":UiStrings.F(label,index), Direction = direction });
         Changed(recreateInspector:true);
-        OpenInspector();
     }
 
     private void InterfaceFields(DiagramNode table)
     {
+        if(table.PlainTable)
+        {
+            AddInspectorButton(UiStrings.T("末尾添加一行"),()=>AddPort(table,InterfaceDirection.None));
+            LabelField(UiStrings.T("右键单元格设置行列和端口"));
+            return;
+        }
         AddInspectorButton(UiStrings.T("＋ 新接口行"),()=>AddPort(table));
         foreach (var row in table.Interfaces)
         {

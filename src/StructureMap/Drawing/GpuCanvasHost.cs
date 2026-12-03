@@ -82,7 +82,7 @@ internal sealed class GpuCanvasHost : HwndHost
             case 0x0005: RequestFrame(); return 0; // WM_SIZE
             case 0x0084: return 1; // WM_NCHITTEST: HTCLIENT
             case 0x0020: // WM_SETCURSOR
-                var id = _canvas.Mode switch { Tool.Connect or Tool.Place => 32515, Tool.Pan => 32649, _ => 32512 };
+                var id = _canvas.Mode switch { Tool.Connect or Tool.Place or Tool.Rectangle => 32515, Tool.Pan => 32649, _ => 32512 };
                 SetCursor(LoadCursor(0,id));
                 return 1;
             case 0x0201: // WM_LBUTTONDOWN
@@ -107,7 +107,7 @@ internal sealed class GpuCanvasHost : HwndHost
             case 0x0208: // WM_MBUTTONUP
                 if (_captured == (msg == 0x0202 ? 1 : 2))
                 {
-                    _canvas.EndPointer(pt);
+                    _canvas.EndPointer(pt,GraphCanvas.BypassSnap);
                     _captured = 0;
                     ReleaseCapture();
                 }
@@ -118,7 +118,7 @@ internal sealed class GpuCanvasHost : HwndHost
                     var track = new MouseTrack { Size=(uint)Marshal.SizeOf<MouseTrack>(),Flags=2,Hwnd=hwnd };
                     _tracking = TrackMouseEvent(ref track);
                 }
-                _canvas.MovePointer(pt);
+                _canvas.MovePointer(pt,GraphCanvas.BypassSnap);
                 return 0;
             case 0x0205: // WM_RBUTTONUP
                 _canvas.Focus();

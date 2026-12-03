@@ -168,25 +168,52 @@ internal static class DiagramExport
                 Element("circle",("cx",N(r.Center.X)),("cy",N(r.Center.Y)),("r","7"),("fill",accent),("stroke","white"));
                 continue;
             }
-            RectElement(r,"white","#C7D4DD",7);
-            RectElement(new(r.X+8,r.Y+12,3,r.Height-24),accent,null,1.5);
-            Text(GraphPainter.KindName(node.Kind),r.X+19,r.Y+18,10,accent,bold:true);
-            Text(FitText(node.Title,16,r.Width-41,true),r.X+19,r.Y+39,16,Color(GraphPainter.Ink),bold:true);
-            if (node.Height >= 69 && !string.IsNullOrWhiteSpace(node.Detail))
+            var plain=GraphPainter.PlainNode(node);
+            RectElement(r,"white","#C7D4DD",GraphPainter.NodeRadius(node));
+            if (!plain)
+            {
+                RectElement(GraphPainter.HeaderAccent(r,node.Kind),accent,null,1.5);
+                Text(GraphPainter.KindName(node.Kind),r.X+19,r.Y+18,10,accent,bold:true);
+            }
+            var title=GraphPainter.TitlePosition(node,r);
+            if(node.Title.Length>0) Text(FitText(node.Title,16,r.Width-32,!plain),title.X,title.Y+15,16,Color(GraphPainter.Ink),bold:!plain);
+            if (r.Height >= 69 && !node.PlainTable && !string.IsNullOrWhiteSpace(node.Detail))
                 Text(FitText(node.Detail,11.5,r.Width-35,false),r.X+19,r.Y+62,11.5,Color(GraphPainter.Muted));
             if (node.Kind == NodeKind.InterfaceTable)
             {
                 for (var i=0;i<node.Interfaces.Count;i++)
                 {
                     var row = node.Interfaces[i];
-                    var y = r.Y+PortLayout.Header+i*PortLayout.RowHeight;
-                    RectElement(new(r.X+1,y,r.Width-2,PortLayout.RowHeight),i%2==0 ? Color(GraphPainter.NodeTint(node.Kind)) : "white","#C7D4DD",0);
-                    Text(FitText(GraphPainter.InterfaceLabel(row.Direction)+"   "+row.Name,12,r.Width-38,false),r.X+17,y+18,12,Color(GraphPainter.Ink));
+                    var y = r.Y+PortLayout.HeaderFor(node)+i*PortLayout.RowHeight;
+                    if (i%2==0) RectElement(new(r.X+1,y,r.Width-2,PortLayout.RowHeight),Color(GraphPainter.TableBand),null,0);
+                    Element("line",("x1",N(r.X+1)),("x2",N(r.Right-1)),("y1",N(y)),("y2",N(y)),("stroke",Color(GraphPainter.TableDivider)));
+                    if (!node.PlainTable)
+                    {
+                        Text(GraphPainter.InterfaceLabel(row.Direction),r.X+17,y+16,10,Color(GraphPainter.RowInk(row.Direction)),bold:true);
+                        Text(FitText(row.Name,12,r.Width-80,false),GraphPainter.RowNameX(r),y+18,12,Color(GraphPainter.Ink));
+                    }
+                    else
+                        for (int j=0;j<Math.Max(1,node.Columns?.Count??0);j++)
+                        {
+                            var cell=GraphPainter.CellBox(node,r,i,j);
+                            var value=GraphPainter.CellText(row,j);
+                            if (value.Length>0) Text(FitText(value,12,cell.Width-14,false),cell.X+8,y+18,12,Color(GraphPainter.Ink));
+                        }
                 }
+                foreach(var x in GraphPainter.ColumnDividers(node,r))
+                    Element("line",("x1",N(x)),("x2",N(x)),("y1",N(r.Y+PortLayout.HeaderFor(node))),("y2",N(r.Bottom-1)),("stroke",Color(GraphPainter.TableDivider)));
                 foreach (var port in PortLayout.Rows(node,r))
                 {
                     var pt = Routing.Anchor(r,port);
-                    Element("circle",("cx",N(pt.X)),("cy",N(pt.Y)),("r","5"),("fill","white"),("stroke",accent));
+                    var ink=Color(GraphPainter.TablePortInk(node,port));
+                    Element("circle",("cx",N(pt.X)),("cy",N(pt.Y)),("r",N(GraphPainter.SocketRadius)),
+                        ("fill",GraphPainter.OutputArrow(node,port)?ink:"white"),("stroke",ink),("stroke-width","1.3"));
+                    if (GraphPainter.OutputArrow(node,port))
+                    {
+                        var (top,tip,bottom)=GraphPainter.OutputMark(pt);
+                        Element("polyline",("points",$"{Point(top)} {Point(tip)} {Point(bottom)}"),("fill","none"),
+                            ("stroke","white"),("stroke-width","1.05"));
+                    }
                 }
             }
         }

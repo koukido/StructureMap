@@ -67,16 +67,26 @@ public static class PortLayout
     public const double Header = 72;
     public const double RowHeight = 27;
     public const int MaxRows = 24;
+    public const int MaxColumns=16;
+    public static double HeaderFor(DiagramNode node) => node.PlainTable ? 32 : Header;
     public static IEnumerable<Port> Rows(DiagramNode node,Box box)
     {
         if (node.Kind != NodeKind.InterfaceTable) yield break;
         for (int i=0;i<node.Interfaces.Count;i++)
         {
             var row = node.Interfaces[i];
-            var offset = (Header+(i+.5)*RowHeight)/box.Height;
-            if (row.Direction != InterfaceDirection.Output) yield return new(Side.Left,offset,row.Id);
-            if (row.Direction != InterfaceDirection.Input) yield return new(Side.Right,offset,row.Id);
+            var offset = (HeaderFor(node)+(i+.5)*RowHeight)/box.Height;
+            if (row.Direction is InterfaceDirection.Input or InterfaceDirection.Both) yield return new(Side.Left,offset,row.Id);
+            if (row.Direction is InterfaceDirection.Output or InterfaceDirection.Both) yield return new(Side.Right,offset,row.Id);
         }
+        if (node.Columns is { Count:>0 } columns)
+            for (int i=0;i<columns.Count;i++)
+            {
+                var col=columns[i];
+                var offset=(i+.5)/columns.Count;
+                if (col.Direction is InterfaceDirection.Input or InterfaceDirection.Both) yield return new(Side.Top,offset,col.Id);
+                if (col.Direction is InterfaceDirection.Output or InterfaceDirection.Both) yield return new(Side.Bottom,offset,col.Id);
+            }
     }
 
     public static Port Resolve(DiagramNode node,Box box,Guid? row,Side side,double offset)

@@ -27,6 +27,19 @@ internal static class Verification
         Layout(window);
         var canvas=window.CanvasView;
         Require(window.LanguageButton.ToolTip as string==expected.Item2,"XAML language control is not localized.");
+        Require(Equals(window.SnapCheck.Content,UiStrings.T("网格吸附")) &&
+                Equals(window.AutoAlignCheck.Content,UiStrings.T("自动对齐")) &&
+                Equals(window.AlignButton.Content,UiStrings.T("对齐与分布")),"Missing localized layout controls.");
+        window.Surface.Measure(new Size(470,740));
+        window.Surface.Arrange(new Rect(0,0,470,740));
+        window.Surface.UpdateLayout();
+        foreach(var button in new FrameworkElement[]{window.SnapCheck,window.AutoAlignCheck,window.AlignButton})
+        {
+            var left=button.TranslatePoint(new Point(0,0),window.Surface).X;
+            Require(left>=0 && button.ActualWidth>10 && left+button.ActualWidth<=470,
+                "Layout toolbar is clipped at a split-window width.");
+        }
+        Layout(window);
         var sample=Sample.Create();
         Require(sample.Title==expected.Item3,"The built-in sample is not localized.");
         var menu=canvas.BuildCanvasMenu(canvas.ToScreen(new(1920,950)));
@@ -92,6 +105,7 @@ internal static class Verification
         link.FromOffset = .27;
         VerifyPorts();
         VerifySnap();
+        VerifyAlignment();
 
         var moved = new DiagramDocument { Title = "验证", Pages = [page] };
         var roundTripPath = Path.Combine(output,"重开验证.structmap");
@@ -132,7 +146,8 @@ internal static class Verification
         VerifyInterfaceRows(output);
         VerifyJunctions(output);
         VerifyPortPair(Path.Combine(output,"Cycles.structmap"),Path.Combine(output,"EEVEE.structmap"),output);
-        VerifyContextTools();
+        VerifyContextTools(output);
+        VerifyRectangleTableFlow(output);
         VerifyDiscussionAndViewport(output);
         var view = new RenderTargetBitmap(1440,840,96,96,PixelFormats.Pbgra32);
         view.Render(clean.Surface);
@@ -144,6 +159,7 @@ internal static class Verification
             "PASS: undo and redo in the editor",
             "PASS: unlocked ports flip when crossing, locked ports preserve side and offset",
             "PASS: eight-point port dragging, orthogonal locked routes and optional grid snap",
+            "PASS: two-axis guides, Alt bypass, visible-grid resize, manual alignment and equal edge gaps",
             "PASS: UTF-8 document round trip and cascade deletion",
             "PASS: SVG connectors, arrowheads and labels",
             "PASS: nonblank PNG and editor preview",
@@ -199,7 +215,7 @@ internal static class Verification
             "PNG did not preserve the current viewport aspect ratio.");
     }
 
-    private static void VerifyContextTools()
+    private static void VerifyContextTools(string output)
     {
         var w=new MainWindow(confirmClose:false);
         var doc=DiagramDocument.Empty();
@@ -212,20 +228,86 @@ internal static class Verification
             typeof(MainWindow).Assembly.GetManifestResourceNames().Contains("StructureMap.ChangeLog.md"),
             "Version missing on the status bar, title or history.");
 
-        static void Pick(ContextMenu? menu,string title)
+        static void Pick(System.Windows.Controls.ItemsControl? menu,string title)
         {
             var item=menu?.Items.OfType<MenuItem>().SingleOrDefault(i=>Equals(i.Header,title));
             Require(item is { IsEnabled:true },"Missing or disabled menu command: "+title);
             item!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         }
 
-        Pick(c.BuildCanvasMenu(c.ToScreen(new(333,120))),"新建接口表");
+        var empty=c.BuildCanvasMenu(c.ToScreen(new(333,120)))!;
+        var direct=empty.Items.OfType<MenuItem>().ToArray();
+        Require(direct.Length==6 && direct.Take(3).Select(x=>x.Header).SequenceEqual(new object[]{"新建文本框","新建接口表","新建备注"}) &&
+            direct.Single(x=>Equals(x.Header,"更多节点类型")).Items.Count==5 &&
+            direct.Single(x=>Equals(x.Header,"图页与视图")).Items.Count==2,
+            "The empty menu must prioritize three common choices and keep specialized and page commands grouped.");
+        empty.Measure(new Size(360,600));
+        empty.Arrange(new Rect(empty.DesiredSize));
+        empty.UpdateLayout();
+        int menuWidth=(int)Math.Ceiling(empty.ActualWidth),menuHeight=(int)Math.Ceiling(empty.ActualHeight);
+        Require(menuWidth>120 && menuHeight>130 && menuHeight<300,"The creation menu did not lay out at compact size.");
+        var menuView=new RenderTargetBitmap(menuWidth,menuHeight,96,96,PixelFormats.Pbgra32);
+        menuView.Render(empty);
+        DiagramExport.SavePng(Path.Combine(output,"画布创建菜单.png"),menuView);
+        Pick(empty,"新建接口表");
         var table=p.Nodes.Single();
-        Require(table.Kind==NodeKind.InterfaceTable && (table.Bounds.Center-new Pt(333,120)).Length<.001 && table.Interfaces.Count==2,
-            "Context menu did not place the table at the pointer or populate its ports.");
-        Pick(c.BuildCanvasMenu(c.ToScreen(table.Bounds.Center)),"添加接口行");
-        Require(table.Interfaces.Count==3,"Node menu failed to add an interface row.");
-        var outPort=PortLayout.Rows(table,table.Bounds).Single(port=>port.Side==Side.Right);
+        Require(table.Kind==NodeKind.InterfaceTable && (table.Bounds.Center-new Pt(333,120)).Length<.001 && table.Interfaces.Count==3 &&
+            !PortLayout.Rows(table,table.Bounds).Any(),"A new table needs three unassigned rows and no imposed ports.");
+        MenuItem RowMenu(int i) => c.BuildCanvasMenu(c.ToScreen(new(table.X+45,table.Y+PortLayout.HeaderFor(table)+(i+.5)*PortLayout.RowHeight)))!
+            .Items.OfType<MenuItem>().Single(item=>Equals(item.Header,"本行端口"));
+        Pick(RowMenu(0),"左端口");
+        Pick(RowMenu(1),"右端口");
+        Pick(RowMenu(2),"左右端口");
+        Require(table.Interfaces[0].Direction==InterfaceDirection.Input && table.Interfaces[1].Direction==InterfaceDirection.Output &&
+            table.Interfaces[2].Direction==InterfaceDirection.Both,"Node menu did not configure row sides explicitly.");
+        var rows=PortLayout.Rows(table,table.Bounds).ToArray();
+        var outPort=rows.First(port=>port.Side==Side.Right);
+        Require(GraphPainter.BodyPorts(table.Kind).Count==0 && rows.Length==4 &&
+            GraphPainter.BodyPorts(NodeKind.Process).Count==8,"Tables should expose only their row sockets.");
+        var resizeAt=GraphCanvas.ResizePoint(table.Bounds,table.Kind);
+        Require(GraphPainter.SocketInk(rows.First(port=>port.Side==Side.Left))!=GraphPainter.SocketInk(outPort) &&
+            rows.All(port=>(Routing.Anchor(table.Bounds,port)-resizeAt).Length>18),
+            "Colored input/output sockets must be visibly separate from the resize grip.");
+        Require(c.BeginPrimary(c.ToScreen(Routing.Anchor(table.Bounds,Side.Top)),false) && c.Draft is null,
+            "The old invisible top socket still intercepts table dragging.");
+        c.CancelGesture();
+        var oldWidth=table.Width;
+        var grip=c.ToScreen(GraphCanvas.ResizePoint(table.Bounds,table.Kind));
+        Require(c.BeginPrimary(grip,false),"Table resize grip was not available.");
+        c.EndPointer(grip+new Pt(16,0));
+        Require(table.Width>oldWidth && c.Draft is null,"The resize grip did not resize independently of ports.");
+        var originalZoom=c.Zoom;
+        var zoomPivot=c.ToScreen(GraphCanvas.ResizePoint(table.Bounds,table.Kind));
+        c.ZoomAt(4/c.Zoom,zoomPivot);
+        var gripCorner=c.ToScreen(GraphCanvas.ResizePoint(table.Bounds,table.Kind)+new Pt(4,4));
+        var widthBeforeZoomDrag=table.Width;
+        Require(c.BeginPrimary(gripCorner,false) && c.Draft is null,"The visible grip corner stopped working at high zoom.");
+        c.EndPointer(gripCorner+new Pt(48,0));
+        Require(table.Width>widthBeforeZoomDrag,"Dragging the visible grip corner did not resize the table.");
+        var socketRim=c.ToScreen(Routing.Anchor(table.Bounds,outPort)+new Pt(GraphPainter.SocketRadius-.3,0));
+        Require(c.BeginPrimary(socketRim,false) && c.Draft is not null,"The visible socket rim stopped working at high zoom.");
+        c.CancelGesture();
+        c.ZoomAt(originalZoom/c.Zoom,zoomPivot);
+        Require(!c.BeginPrimary(c.ToScreen(new(table.X+25,table.Y+31)),false,2) && c.InlineInput?.Text==table.Title,
+            "Double clicking a title did not open an inline editor.");
+        c.InlineInput!.Text="画布内标题";
+        c.FinishInlineEdit(true);
+        var row=table.Interfaces[1];
+        var rowId=row.Id;
+        Require(!c.BeginPrimary(c.ToScreen(new(GraphPainter.RowNameX(table)+10,table.Y+PortLayout.HeaderFor(table)+1.5*PortLayout.RowHeight)),false,2) &&
+            c.InlineInput?.Text==row.Name,"Double clicking an interface name did not edit its row.");
+        c.InlineInput!.Text="改名后的输出";
+        c.FinishInlineEdit(true);
+        Pick(c.BuildCanvasMenu(c.ToScreen(new(table.X+20,table.Y+38))),"编辑摘要");
+        c.InlineInput!.Text="不应保存";
+        c.FinishInlineEdit(false);
+        Require(table.Detail.Length==0 && table.Title=="画布内标题" && row.Name=="改名后的输出" && row.Id==rowId,
+            "Inline edits or cancellation touched the wrong field.");
+        var layer=new DrawingVisual();
+        using (var graphics=layer.RenderOpen()) c.DrawSurface(graphics,includeTools:true);
+        var preview=new RenderTargetBitmap((int)Math.Ceiling(c.ActualWidth),(int)Math.Ceiling(c.ActualHeight),96,96,PixelFormats.Pbgra32);
+        preview.Render(layer);
+        DiagramExport.SavePng(Path.Combine(output,"接口表画布.png"),preview);
         Pick(c.BuildCanvasMenu(c.ToScreen(Routing.Anchor(table.Bounds,outPort))),"从这个接口连线");
         Pick(c.BuildCanvasMenu(c.ToScreen(new(900,120))),"接入接口表");
         var wire=p.Edges.Single();
@@ -256,6 +338,97 @@ internal static class Verification
         Require(left.X!=3 && right.X-left.X==254 && right.Y-left.Y==4 &&
             left.X%GraphCanvas.GridStep==0 && left.Y%GraphCanvas.GridStep==0,
             "Snapping broke the relative offsets of the selected nodes.");
+        double movedRightY=right.Y;
+        Require(c.Arrange(NodeLayout.Top)&&right.Y==left.Y,"Manual alignment did not apply in the editor.");
+        w.UndoButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(c.Page!.Nodes.Single(n=>n.Id==right.Id).Y==movedRightY,"Undo did not restore manual alignment.");
+    }
+
+    private static void VerifyRectangleTableFlow(string output)
+    {
+        var w=new MainWindow(confirmClose:false);
+        w.SetDocument(DiagramDocument.Empty(),null);
+        Layout(w);
+        var c=w.CanvasView;
+        var page=c.Page!;
+        c.Snap=false;
+        c.ZoomAt(1/c.Zoom,c.CenterScreen);
+        DiagramNode Draw(Pt a,Pt b)
+        {
+            w.RectangleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(c.Mode==Tool.Rectangle && c.BeginPrimary(a,false),"The left rectangle tool did not start a drag.");
+            var count=page.Nodes.Count;
+            c.MovePointer(b);
+            Require(c.RectangleDraft is not null && page.Nodes.Count==count,"The rectangle did not preview before commit.");
+            c.EndPointer(b);
+            var n=page.Nodes[^1];
+            var expected=Box.Between(c.ToWorld(a),c.ToWorld(b));
+            Require(c.Mode==Tool.Select && n.Kind==NodeKind.TextBox && n.Title=="" &&
+                (n.Bounds.Center-expected.Center).Length<.001 && n.Width==expected.Width &&
+                c.ShowsResize(n.Id) && !c.ShowsBodyPorts(n.Id),"Drag should create a blank, sized text box with true resize handles.");
+            return n;
+        }
+        MenuItem Pick(ItemsControl menu,string label)
+        {
+            var item=menu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,label));
+            if (!item.HasItems) item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            return item;
+        }
+        var a=Draw(new(105,105),new(305,212));
+        var b=Draw(new(645,259),new(457,160));
+        c.SelectNodes([a.Id]);
+        var anchor=new Pt(a.Bounds.Right,a.Bounds.Bottom);
+        var topLeft=c.ToScreen(new(a.X,a.Y));
+        Require(c.BeginPrimary(topLeft,false),"Top-left grip did not start.");
+        c.EndPointer(topLeft-new Pt(21,18));
+        Require(new Pt(a.Bounds.Right,a.Bounds.Bottom)==anchor && a.Width>200,"Corner resize must preserve the opposite corner.");
+        var from=c.ToScreen(a.Bounds.Center);
+        Pick(c.BuildCanvasMenu(from)!,"连接到另一个节点");
+        var to=c.ToScreen(b.Bounds.Center);
+        c.MovePointer(to);
+        Require(c.Draft is { } guide && (guide.Start-a.Bounds.Center).Length<.001 &&
+            (guide.End-b.Bounds.Center).Length<.001,"Connection preview did not follow the pointer as a single line.");
+        c.BeginPrimary(to,false);
+        var existing=page.Edges.Single();
+        Require(existing.From==a.Id && existing.To==b.Id && c.Mode==Tool.Select,"Clicking the target did not finish the link.");
+
+        Pick(Pick(c.BuildCanvasMenu(from)!,"转换"),"表格");
+        Require(a.Kind==NodeKind.InterfaceTable && a.PlainTable && page.Edges.Single().Id==existing.Id &&
+            !PortLayout.Rows(a,a.Bounds).Any(),"Conversion must keep the original link and start without imposed ports.");
+        Pt Cell(int row,int col) => c.ToScreen(GraphPainter.CellBox(a,a.Bounds,row,col).Center);
+        Pick(Pick(c.BuildCanvasMenu(Cell(0,0))!,"表格结构"),"右侧添加一列");
+        Pick(Pick(c.BuildCanvasMenu(Cell(0,0))!,"表格结构"),"末尾添加一行");
+        Pick(Pick(c.BuildCanvasMenu(Cell(1,1))!,"本行端口"),"左右端口");
+        Pick(Pick(c.BuildCanvasMenu(Cell(1,1))!,"本列端口"),"上下端口");
+        Require(a.Interfaces.Count==4 && a.Columns?.Count==2 && PortLayout.Rows(a,a.Bounds).Count()==4,
+            "Only the chosen row and column should have sockets.");
+        c.BeginPrimary(Cell(1,1),false,2);
+        Require(c.InlineInput?.Text=="","Cell is not editable in place.");
+        c.InlineInput!.Text="第二列";
+        c.FinishInlineEdit(true);
+        var top=PortLayout.Rows(a,a.Bounds).Single(p=>p.Side==Side.Top);
+        var topAt=c.ToScreen(Routing.Anchor(a.Bounds,top));
+        Require(c.BeginPrimary(topAt,false),"Could not start from a column port.");
+        c.EndPointer(to);
+        var extra=page.Edges[^1];
+        Require(extra.From==a.Id && extra.FromSide==Side.Top && extra.FromRowId==a.Columns![1].Id,
+            "Column port position incorrectly changed the connection direction.");
+        var saved=Path.Combine(output,"画布流程验证.structmap");
+        DocumentFile.Write(saved,new DiagramDocument { Pages=[page] });
+        var loaded=DocumentFile.Read(saved);
+        Require(loaded.Pages[0].Edges[^1].FromRowId==extra.FromRowId &&
+            loaded.Pages[0].Nodes[0].Interfaces[1].Cells?[0]=="第二列" &&
+            DiscussionExport.Build(loaded).Contains(".C02.Top"),"Column connections and cells did not survive saving and AI export.");
+        var link=GraphPainter.Routes(page).Single(r=>r.Edge.Id==extra.Id);
+        Pick(c.BuildCanvasMenu(c.ToScreen(link.Path.LabelPosition()))!,"断开这条连线");
+        Require(page.Nodes.Count==2 && page.Edges.Single().Id==existing.Id,"Disconnect must leave other links and both nodes intact.");
+        w.UndoButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(c.Page!.Edges.Any(e=>e.Id==extra.Id),"Undo did not restore the disconnected line.");
+        c.SelectNodes([a.Id]);
+        var capture=new RenderTargetBitmap((int)w.Surface.ActualWidth,(int)w.Surface.ActualHeight,96,96,PixelFormats.Pbgra32);
+        capture.Render(w.Surface);
+        DiagramExport.SavePng(Path.Combine(output,"左侧工具与表格.png"),capture);
+        File.WriteAllText(Path.Combine(output,"rectangle-table.txt"),"PASS: left drag tool, blank text box, corner resize, click-to-connect, per-edge disconnect and undo, conversion preserving links, cell edit, row/column ports, saved and AI exports.");
     }
 
     internal static void VerifyPortPair(string left,string right,string output)
@@ -498,6 +671,47 @@ internal static class Verification
             }
             Require(root.Nodes.Single(n=>n.Id==table).Interfaces.Count == 1 && rowStartedAfterNode,"FIFO queue did not present the row after its table.");
             File.WriteAllText(Path.Combine(output,"pacing.txt"),$"PASS: startup paused, one action per click, {shown.Count} Direct2D frames sampled, intermediate node/edge/move frames, animated child navigation and parent return.");
+            var canvas=left.CanvasView;
+            var targetTable=root.Nodes.Single(n=>n.Id==table);
+            var targetRow=targetTable.Interfaces.Single();
+            left.Activate();
+            canvas.FocusNode(table);
+            var nameAt=canvas.ToScreen(new(GraphPainter.RowNameX(targetTable.Bounds)+14,
+                targetTable.Y+PortLayout.Header+PortLayout.RowHeight*.5));
+            Require(!canvas.BeginPrimary(nameAt,false,2),"Editing a port grabbed the canvas pointer.");
+            await left.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Require(canvas.HardwareCanvas && left.GpuLabel.Text.Contains("Direct2D") && canvas.InlineInput is { } &&
+                PresentationSource.FromVisual(canvas.InlineInput) is System.Windows.Interop.HwndSource popupSource &&
+                PresentationSource.FromVisual(left) is System.Windows.Interop.HwndSource windowSource && popupSource.Handle!=windowSource.Handle,
+                "The inline input surface was not presented above the native Direct2D canvas.");
+            var input=canvas.InlineInput!;
+            input.Text="直接编辑的输出";
+            input.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(input),0,System.Windows.Input.Key.Enter) { RoutedEvent=System.Windows.Input.Keyboard.PreviewKeyDownEvent });
+            Require(canvas.InlineInput is null && targetRow.Name=="直接编辑的输出","Enter did not commit from the hardware canvas popup.");
+            canvas.BeginInlineEdit(targetTable,GraphCanvas.InlineField.Detail);
+            await left.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            input=canvas.InlineInput!;
+            input.Text="不要提交此摘要";
+            input.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(input),0,System.Windows.Input.Key.Escape) { RoutedEvent=System.Windows.Input.Keyboard.PreviewKeyDownEvent });
+            Require(canvas.InlineInput is null && targetTable.Detail.Length==0,"Escape unexpectedly saved the edit.");
+            var menu=canvas.BuildCanvasMenu(canvas.ToScreen(new(-5000,-5000)))!;
+            menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Relative;
+            menu.HorizontalOffset=24;
+            menu.VerticalOffset=30;
+            try
+            {
+                menu.IsOpen=true;
+                await left.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                var more=menu.Items.OfType<MenuItem>().Single(m=>Equals(m.Header,UiStrings.T("更多节点类型")));
+                more.IsSubmenuOpen=true;
+                await left.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                Require(more.Template.FindName("PART_Popup",more) is System.Windows.Controls.Primitives.Popup { IsOpen:true },
+                    "The more-types submenu did not open over the native canvas.");
+            }
+            finally { menu.IsOpen=false; }
+            File.WriteAllText(Path.Combine(output,"canvas-inline.txt"),"PASS: Direct2D popup is a separate native surface; row rename commits with Enter, summary cancels with Escape, and the nested canvas menu opens.");
         }
         finally { left.Close(); right.Close(); }
     }
@@ -583,6 +797,61 @@ internal static class Verification
         canvas.BeginPrimary(p,false);
         canvas.EndPointer(p+d);
         Require(n.X==59 && n.Y==87,"Free dragging still snapped to the grid.");
+    }
+
+    private static void VerifyAlignment()
+    {
+        var c=new GraphCanvas { Snap=true,SmartAlign=true };
+        var a=new DiagramNode {X=11,Y=31,Width=100,Height=60};
+        var b=new DiagramNode {X=50,Y=205,Width=120,Height=60};
+        var fixedNode=new DiagramNode {X=213,Y=100,Width=144,Height=88};
+        var page=new DiagramPage {Nodes=[a,b,fixedNode]};
+        c.SetPage(page);
+        int commits=0;
+        c.Edited+=()=>commits++;
+        var start=c.ToScreen(a.Bounds.Center);
+        Require(c.BeginPrimary(start,false),"Smart drag did not start.");
+        c.MovePointer(start+new Pt(101,71));
+        Require(a.Bounds.Right==213 && a.Y==100 && c.GuideX==213 && c.GuideY==100,
+            "Alignment did not snap independently to edges on both axes.");
+        c.MovePointer(start+new Pt(101,71),true);
+        Require(a.X==112 && a.Y==102 && c.GuideX is null && c.GuideY is null,
+            "Temporary bypass did not free the drag.");
+        c.CancelGesture();
+        Require(a.X==11&&a.Y==31&&commits==0,"Cancel did not restore node or avoid commit.");
+
+        c.ZoomAt(.24,new Pt(0,0));
+        c.SmartAlign=false;
+        start=c.ToScreen(a.Bounds.Center);
+        Require(c.BeginPrimary(start,false),"Zoomed grid drag did not start.");
+        c.EndPointer(start+new Pt(55,40)*c.Zoom);
+        Require(c.VisibleGridStep==64 && a.X==64 && a.Y==64,
+            "Zoomed grid and snapping use different steps.");
+        c.ZoomAt(1/.24,new Pt(0,0));
+        start=c.ToScreen(GraphCanvas.ResizePoint(a.Bounds));
+        a.X+=3; a.Y+=5;
+        start=c.ToScreen(GraphCanvas.ResizePoint(a.Bounds));
+        Require(c.BeginPrimary(start,false),"Resize handle did not start.");
+        c.EndPointer(start+new Pt(12,19));
+        Require(a.Bounds.Right%c.VisibleGridStep==0&&a.Bounds.Bottom%c.VisibleGridStep==0,
+            "Resize did not snap the visible right and bottom edges.");
+
+        c.SelectNodes([a.Id,b.Id,fixedNode.Id]);
+        var right=page.Nodes.Max(n=>n.Bounds.Right);
+        var before=commits;
+        Require(c.Arrange(NodeLayout.Right)&&page.Nodes.All(n=>n.Bounds.Right==right)&&commits==before+1,
+            "Manual right alignment did not preserve widths or commit exactly once.");
+        Require(!c.Arrange(NodeLayout.Right)&&commits==before+1,"No-op alignment was committed.");
+        Require(c.Arrange(NodeLayout.CenterY)&&page.Nodes.Select(n=>n.Bounds.Center.Y).Distinct().Count()==1,
+            "Vertical center alignment did not use visible bounds.");
+        a.X=11; b.X=197; fixedNode.X=456;
+        Require(c.Arrange(NodeLayout.SpaceX)&&Math.Abs((b.X-a.Bounds.Right)-(fixedNode.X-b.Bounds.Right))<.0001,
+            "Horizontal distribution did not produce equal gaps between nodes of unequal widths.");
+        var offset=new Pt(b.X-a.X,b.Y-a.Y);
+        Require(c.Arrange(NodeLayout.Grid)&&a.X%c.VisibleGridStep==0&&
+            (new Pt(b.X-a.X,b.Y-a.Y)-offset).Length<.0001,"Manual grid command changed relative offsets.");
+        Require(c.BuildCanvasMenu(c.ToScreen(a.Bounds.Center))!.Items.OfType<System.Windows.Controls.MenuItem>()
+            .Any(i => (string)i.Header==UiStrings.T("对齐与分布")),"Node menu has no layout commands.");
     }
 
     private static void VerifyLibrary(string output)

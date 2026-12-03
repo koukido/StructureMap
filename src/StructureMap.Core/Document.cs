@@ -1,8 +1,8 @@
 namespace StructureMap.Core;
 
 public enum PageKind { Logical, Physical, MindMap, Free }
-public enum NodeKind { Process, Resource, Storage, Device, Note, InterfaceTable, Junction }
-public enum InterfaceDirection { Input, Output, Both }
+public enum NodeKind { Process, Resource, Storage, Device, Note, InterfaceTable, Junction, TextBox }
+public enum InterfaceDirection { Input, Output, Both, None }
 public enum Direction { Forward, Both, None }
 public enum RouteKind { Straight, Elbow, Curve }
 public enum Side { Auto, Left, Top, Right, Bottom }
@@ -62,9 +62,9 @@ public sealed class DiagramPage
 
     public void DetachRow(Guid nodeId,Guid rowId,InterfaceDirection? active = null)
     {
-        bool incompatible(Side side) => active is null ||
-            side == Side.Left && active == InterfaceDirection.Output ||
-            side == Side.Right && active == InterfaceDirection.Input;
+        bool incompatible(Side side) => active is null or InterfaceDirection.None ||
+            (side is Side.Left or Side.Top) && active == InterfaceDirection.Output ||
+            (side is Side.Right or Side.Bottom) && active == InterfaceDirection.Input;
         foreach (var edge in Edges)
         {
             if (edge.From == nodeId && edge.FromRowId == rowId && incompatible(edge.FromSide))
@@ -102,6 +102,8 @@ public sealed class DiagramNode
     public string Detail { get; set; } = "";
     public string Notes { get; set; } = "";
     public NodeKind Kind { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PlainTable { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? ChildPageId { get; set; }
     public double X { get; set; }
@@ -109,20 +111,22 @@ public sealed class DiagramNode
     public double Width { get; set; } = 190;
     public double Height { get; set; } = 82;
     public List<InterfaceRow> Interfaces { get; set; } = [];
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<InterfaceRow>? Columns { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public Box Bounds => Kind switch
     {
         NodeKind.Junction => new(X,Y,18,18),
-        NodeKind.InterfaceTable => new(X,Y,Width,Math.Max(Height,PortLayout.Header+Interfaces.Count*PortLayout.RowHeight+8)),
+        NodeKind.InterfaceTable => new(X,Y,Width,Math.Max(Height,PortLayout.HeaderFor(this)+Interfaces.Count*PortLayout.RowHeight+8)),
         _ => new(X,Y,Width,Height)
     };
 
     public DiagramNode CopyAt(double x, double y, bool keepId = false) => new()
     {
         Id = keepId ? Id : Guid.NewGuid(),
-        Title = Title, Detail = Detail, Notes = Notes, Kind = Kind,
+        Title = Title, Detail = Detail, Notes = Notes, Kind = Kind, PlainTable = PlainTable,
         X = x, Y = y, Width = Width, Height = Height,
-        Interfaces = Interfaces.Select(p => new InterfaceRow { Id = p.Id, Name = p.Name, Direction = p.Direction }).ToList()
+        Interfaces = Interfaces.Select(p => p.Copy()).ToList(), Columns = Columns?.Select(p=>p.Copy()).ToList()
     };
 }
 
@@ -131,6 +135,9 @@ public sealed class InterfaceRow
     public Guid Id { get; init; } = Guid.NewGuid();
     public string Name { get; set; } = L10n.T("接口");
     public InterfaceDirection Direction { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Cells { get; set; }
+    public InterfaceRow Copy() => new() { Id=Id,Name=Name,Direction=Direction,Cells=Cells?.ToList() };
 }
 
 public sealed class DiagramEdge

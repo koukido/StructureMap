@@ -1,8 +1,8 @@
-StructureMap 0.3.0 — Windows x64
+StructureMap — Windows x64
 
-Extract all files together, then double-click StructureMap.exe.
-ZIP全体を展開してから、StructureMap.exeをダブルクリックしてください。
-请完整解压 ZIP，再双击 StructureMap.exe。
+Extract all files together, then double-click Start StructureMap.cmd.
+ZIP全体を展開してから、Start StructureMap.cmd をダブルクリックしてください。
+请完整解压 ZIP，再双击 Start StructureMap.cmd。app 里的文件不用单独打开。
 
 English:   docs\GettingStarted.en.md
 日本語:    docs\はじめに.md

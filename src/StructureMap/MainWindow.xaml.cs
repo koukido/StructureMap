@@ -38,7 +38,8 @@ public partial class MainWindow : Window
             gpu.Status += (name,error) => { GpuLabel.Text = name; GpuLabel.ToolTip = error ?? UiStrings.T("Direct2D 硬件画布；不使用软件回退"); };
             CanvasSite.Children.Add(gpu);
         }
-        FillChoices(NodeKindPicker, Enum.GetValues<NodeKind>(), GraphPainter.KindName, NodeKind.Process);
+        FillChoices(NodeKindPicker, Enum.GetValues<NodeKind>(), GraphPainter.KindName, NodeKind.TextBox);
+        CanvasView.PlaceKind=NodeKind.TextBox;
         FillChoices(DirectionPicker, Enum.GetValues<Direction>(), DirectionName, Direction.Forward);
         NodeKindPicker.SelectionChanged += (_,_) =>
         {
@@ -56,6 +57,7 @@ public partial class MainWindow : Window
         CanvasView.EnterChild += async node => await EnterChildPage(node);
         CanvasView.EditPropertiesRequested += OpenInspector;
         CanvasView.DeleteRequested += DeleteSelection;
+        CanvasView.DisconnectRequested += DisconnectEdge;
         CanvasView.PasteRequested += at => PasteNodes(at);
         CanvasView.AddPageRequested += AddPage;
         CanvasView.AddInterfaceRequested += AddPort;
@@ -64,6 +66,7 @@ public partial class MainWindow : Window
         _ready = true;
         ShowPage(_session.Document.Pages[0].Id, fit: false);
         PaintTools();
+        UpdateSnap();
         Loaded += (_,_) => FitCurrentPage();
         Closed += (_,_) => CanvasView.CancelLiveMotion();
         SizeChanged += (_,_) => UpdateCompactLayout();
@@ -144,8 +147,10 @@ public partial class MainWindow : Window
         Counts.Text = UiStrings.F("{0} 节点   ·   {1} 关系", Current.Nodes.Count, Current.Edges.Count);
         var where = _file is null ? UiStrings.T("未保存项目") : Path.GetFileName(_file);
         StatusText.Text = $"{where}{(_session.Dirty ? UiStrings.T("  ·  有修改") : "")}   |   {ToolName(CanvasView.Mode)}" +
-            (CanvasView.Mode is Tool.Place ? UiStrings.F(" · 点击画布放置{0}", GraphPainter.KindName(CanvasView.PlaceKind)) : "");
+            (CanvasView.Mode is Tool.Place ? UiStrings.F(" · 点击画布放置{0}", GraphPainter.KindName(CanvasView.PlaceKind)) :
+             CanvasView.Mode is Tool.Rectangle ? " · "+UiStrings.T("在画布拖出矩形节点 (R)") : "");
         AddPortButton.IsEnabled = SelectedTable is { Interfaces.Count: < PortLayout.MaxRows };
+        AlignButton.IsEnabled = CanvasView.Nodes.Count>0;
         InsertJunctionButton.IsEnabled = CanvasView.EdgeId.HasValue;
         ZoomLabel.Text = $"{CanvasView.Zoom:P0}";
         UndoButton.IsEnabled = _session.CanUndo;
@@ -153,7 +158,7 @@ public partial class MainWindow : Window
         Title = $"{_session.Document.Title}{(_session.Dirty ? " *" : "")} | StructureMap v{BuildVersion}";
     }
 
-    private static string ToolName(Tool t) => t switch { Tool.Place => UiStrings.T("放置节点"), Tool.Connect => UiStrings.T("连接节点"), Tool.Pan => UiStrings.T("平移画布"), _ => UiStrings.T("选择") };
+    private static string ToolName(Tool t) => t switch { Tool.Place => UiStrings.T("放置节点"), Tool.Connect => UiStrings.T("连接节点"), Tool.Pan => UiStrings.T("平移画布"), Tool.Rectangle => UiStrings.T("矩形"), _ => UiStrings.T("选择") };
     private static string DirectionName(Direction d) => d switch { Direction.Both => UiStrings.T("双向"), Direction.None => UiStrings.T("无方向"), _ => UiStrings.T("单向") };
     private static string SideName(Side s) => s switch { Side.Left => UiStrings.T("左侧"), Side.Top => UiStrings.T("上侧"), Side.Right => UiStrings.T("右侧"), Side.Bottom => UiStrings.T("下侧"), _ => UiStrings.T("自动") };
     private static string RouteName(RouteKind r) => r switch { RouteKind.Curve => UiStrings.T("曲线"), RouteKind.Straight => UiStrings.T("直线"), _ => UiStrings.T("折线") };
@@ -162,13 +167,15 @@ public partial class MainWindow : Window
     {
         Paint(SelectButton,Tool.Select); Paint(PlaceButton,Tool.Place);
         Paint(ConnectButton,Tool.Connect); Paint(PanButton,Tool.Pan);
+        Paint(RectangleButton,Tool.Rectangle);
         RefreshStatus();
         void Paint(Button b, Tool t)
         {
             var selected = CanvasView.Mode == t;
-            b.Background = selected ? GraphPainter.ColorOf("#E3F3EF") : Brushes.White;
-            b.Foreground = selected ? GraphPainter.Accent : GraphPainter.Ink;
-            b.BorderBrush = GraphPainter.ColorOf(selected ? "#9FCFC4" : "#DFE5E9");
+            bool rail=b!=PlaceButton;
+            b.Background = selected ? GraphPainter.ColorOf("#E7EFFC") : rail ? GraphPainter.ColorOf("#F1F4F8") : Brushes.White;
+            b.Foreground = selected ? GraphPainter.ToolInk : GraphPainter.Ink;
+            b.BorderBrush = GraphPainter.ColorOf(selected ? "#B8CBE9" : rail ? "#F1F4F8" : "#DFE5E9");
         }
     }
 
@@ -215,8 +222,18 @@ public partial class MainWindow : Window
     private void UpdateSnap()
     {
         CanvasView.Snap = SnapCheck.IsChecked == true;
+        CanvasView.SmartAlign = AutoAlignCheck.IsChecked == true;
         SnapCheck.Background = CanvasView.Snap ? GraphPainter.ColorOf("#D5EFE9") : SystemColors.ControlBrush;
+        AutoAlignCheck.Background = CanvasView.SmartAlign ? GraphPainter.ColorOf("#D5EFE9") : SystemColors.ControlBrush;
         SnapCheck.ToolTip = UiStrings.F("网格吸附：{0} (G)", (CanvasView.Snap ? UiStrings.T("开") : UiStrings.T("关")));
+        AutoAlignCheck.ToolTip = UiStrings.F("自动对齐：{0} (A)；按住 Alt 临时关闭吸附",CanvasView.SmartAlign ? UiStrings.T("开") : UiStrings.T("关"));
+        CanvasView.Redraw();
+    }
+    private void AlignClick(object sender,RoutedEventArgs e)
+    {
+        var menu=new ContextMenu { PlacementTarget=AlignButton, Placement=PlacementMode.Bottom };
+        CanvasView.AddAlignmentItems(menu.Items);
+        menu.IsOpen=true;
     }
     private void UndoClick(object sender, RoutedEventArgs e) => Undo(false);
     private void RedoClick(object sender, RoutedEventArgs e) => Undo(true);
@@ -242,6 +259,15 @@ public partial class MainWindow : Window
         CanvasView.SelectNodes([]);
         Changed();
     }
+
+    private void DisconnectEdge(Guid id)
+    {
+        if (Current.Edges.RemoveAll(e=>e.Id==id)==0) return;
+        if (CanvasView.EdgeId==id) CanvasView.SelectNodes([]);
+        Changed();
+    }
+
+    private void RectangleToolClick(object sender,RoutedEventArgs e) => SetTool(Tool.Rectangle);
 
     private void CopyNodes()
     {
@@ -275,7 +301,7 @@ public partial class MainWindow : Window
 
     private void WindowKeyDown(object sender, KeyEventArgs e)
     {
-        if (!_ready) return;
+        if (!_ready || CanvasView.InlineInput?.IsKeyboardFocusWithin==true) return;
         var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         if (ctrl)
         {
@@ -305,11 +331,17 @@ public partial class MainWindow : Window
             {
                 case Key.Q: SetTool(Tool.Select); break;
                 case Key.N: SetTool(Tool.Place); break;
+                case Key.R: SetTool(Tool.Rectangle); break;
                 case Key.C: SetTool(Tool.Connect); break;
                 case Key.H: SetTool(Tool.Pan); break;
                 case Key.G: SnapCheck.IsChecked = SnapCheck.IsChecked != true; UpdateSnap(); break;
+                case Key.A: AutoAlignCheck.IsChecked = AutoAlignCheck.IsChecked != true; UpdateSnap(); break;
                 case Key.F: FitCurrentPage(); break;
-                case Key.F2: OpenInspector(); _nameEditor?.Focus(); _nameEditor?.SelectAll(); break;
+                case Key.F2:
+                    if (CanvasView.Nodes.Count==1 && Current.Nodes.FirstOrDefault(n=>CanvasView.Nodes.Contains(n.Id)) is { } node)
+                        CanvasView.BeginInlineEdit(node,GraphCanvas.InlineField.Title);
+                    else { OpenInspector(); _nameEditor?.Focus(); _nameEditor?.SelectAll(); }
+                    break;
                 case Key.Delete: DeleteSelection(); break;
                 case Key.Escape: SetTool(Tool.Select); CanvasView.CancelGesture(); CanvasView.SelectNodes([]); break;
                 default: return;
