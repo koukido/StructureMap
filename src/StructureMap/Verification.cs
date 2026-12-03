@@ -681,14 +681,22 @@ internal static class Verification
             Require(!canvas.BeginPrimary(nameAt,false,2),"Editing a port grabbed the canvas pointer.");
             await left.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Require(canvas.HardwareCanvas && left.GpuLabel.Text.Contains("Direct2D") && canvas.InlineInput is { } &&
-                PresentationSource.FromVisual(canvas.InlineInput) is System.Windows.Interop.HwndSource popupSource &&
-                PresentationSource.FromVisual(left) is System.Windows.Interop.HwndSource windowSource && popupSource.Handle!=windowSource.Handle,
-                "The inline input surface was not presented above the native Direct2D canvas.");
+                PresentationSource.FromVisual(canvas.InlineInput) is System.Windows.Interop.HwndSource editorSource &&
+                PresentationSource.FromVisual(left) is System.Windows.Interop.HwndSource windowSource && editorSource.Handle!=windowSource.Handle &&
+                Window.GetWindow(canvas.InlineInput) is { IsActive:true, AllowsTransparency:false,Owner:var editOwner } &&
+                editOwner==left && canvas.InlineInput.IsKeyboardFocused,
+                "The inline input needs its own active, keyboard-focused window above the Direct2D canvas.");
             var input=canvas.InlineInput!;
+            var expectedScreen=canvas.PointToScreen(new Point(nameAt.X,nameAt.Y));
+            var inputOrigin=input.PointToScreen(new Point(0,0));
+            var candidate=input.GetRectFromCharacterIndex(0);
+            Require((expectedScreen-inputOrigin).Length<48 && !candidate.IsEmpty &&
+                (input.PointToScreen(candidate.BottomLeft)-expectedScreen).Length<66,
+                "The IME caret rectangle does not belong to the selected row on the screen.");
             input.Text="直接编辑的输出";
             input.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
                 PresentationSource.FromVisual(input),0,System.Windows.Input.Key.Enter) { RoutedEvent=System.Windows.Input.Keyboard.PreviewKeyDownEvent });
-            Require(canvas.InlineInput is null && targetRow.Name=="直接编辑的输出","Enter did not commit from the hardware canvas popup.");
+            Require(canvas.InlineInput is null && targetRow.Name=="直接编辑的输出","Enter did not commit from the hardware canvas editor.");
             canvas.BeginInlineEdit(targetTable,GraphCanvas.InlineField.Detail);
             await left.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             input=canvas.InlineInput!;
@@ -711,7 +719,7 @@ internal static class Verification
                     "The more-types submenu did not open over the native canvas.");
             }
             finally { menu.IsOpen=false; }
-            File.WriteAllText(Path.Combine(output,"canvas-inline.txt"),"PASS: Direct2D popup is a separate native surface; row rename commits with Enter, summary cancels with Escape, and the nested canvas menu opens.");
+            File.WriteAllText(Path.Combine(output,"canvas-inline.txt"),"PASS: the Direct2D inline editor is active and keyboard-focused; the physical caret is positioned at the selected row. Enter commits, Esc cancels, and the nested menu opens.");
         }
         finally { left.Close(); right.Close(); }
     }

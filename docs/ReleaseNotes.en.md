@@ -1,5 +1,9 @@
 # Version history
 
+## 0.3.4 (local)
+
+- The canvas text editor uses an activatable window so the input method can locate the caret. Enter and Escape are left to the input method during composition.
+
 ## 0.3.3 (local)
 
 - Drag out a blank text box with the Rectangle tool. Resize from its corners or double-click to type on the canvas.
