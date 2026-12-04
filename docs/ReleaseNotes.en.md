@@ -1,5 +1,10 @@
 # Version history
 
+## 0.3.5
+
+- See whether a project is unsaved, an imported copy, modified, or saved. Open the file location, copy its path, save to a chosen folder, and search the project library. Opening the original and importing a copy are separate actions.
+- Draw colored group frames and add multiline annotations on the canvas. Markup is saved with the project and included in PNG, SVG, and discussion exports without adding graph ports. Open projects containing the new markup in 0.3.5 or a compatible newer version.
+
 ## 0.3.4 (local)
 
 - The canvas text editor uses an activatable window so the input method can locate the caret. Enter and Escape are left to the input method during composition.

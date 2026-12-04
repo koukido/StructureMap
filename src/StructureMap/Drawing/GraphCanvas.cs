@@ -5,7 +5,7 @@ using StructureMap.Core;
 
 namespace StructureMap;
 
-public enum Tool { Select, Place, Connect, Pan, Rectangle }
+public enum Tool { Select, Place, Connect, Pan, Rectangle, Region, Annotation }
 
 public sealed partial class GraphCanvas : FrameworkElement
 {
@@ -194,9 +194,12 @@ public sealed partial class GraphCanvas : FrameworkElement
             if (!includeTools) GraphPainter.DrawPage(dc,Page,dpi);
             else
             {
+                foreach (var n in Page.Nodes.Where(n=>n.Kind==NodeKind.Region))
+                    GraphPainter.Markup(dc,n,Nodes.Contains(n.Id),ShowsResize(n.Id),dpi);
                 foreach (var e in GraphPainter.Routes(Page)) GraphPainter.Edge(dc,e,e.Edge.Id == EdgeId,dpi);
                 foreach (var n in Page.Nodes)
                 {
+                    if (n.Kind==NodeKind.Region) continue;
                     var sel = Nodes.Contains(n.Id);
                     GraphPainter.Node(dc,n,sel,_hover == n.Id || _linkFrom == n.Id,ShowsBodyPorts(n.Id),dpi,ShowsResize(n.Id));
                 }
@@ -232,7 +235,10 @@ public sealed partial class GraphCanvas : FrameworkElement
         dc.Pop();
     }
 
-    private DiagramNode? FindNode(Pt p) => Page?.Nodes.LastOrDefault(n => n.Bounds.Inflate(1e-6).Contains(p));
+    private DiagramNode? FindNode(Pt p) => Page?.Nodes.LastOrDefault(n => n.Kind!=NodeKind.Region &&
+        (Mode!=Tool.Connect || !n.Kind.IsMarkup()) && n.Bounds.Inflate(1e-6).Contains(p)) ??
+        (Mode!=Tool.Connect && Page is { } page ? page.Nodes.LastOrDefault(n=>n.Kind==NodeKind.Region &&
+            GraphPainter.RegionHit(n.Bounds,p,Math.Clamp(5/_scale,2,9))) : null);
     private DiagramEdge? FindEdge(Pt p)
     {
         if (Page is null) return null;
@@ -343,6 +349,7 @@ public sealed partial class GraphCanvas : FrameworkElement
             n.Columns=[new() { Name="",Direction=InterfaceDirection.None }];
         }
         if (kind==NodeKind.TextBox) n.Title="";
+        if (kind==NodeKind.Annotation) { n.Title=UiStrings.T("批注"); n.Width=280; n.Height=146; }
         n.X = GridPosition(world.X-n.Bounds.Width*.5);
         n.Y = GridPosition(world.Y-n.Bounds.Height*.5);
         return n;
@@ -351,7 +358,8 @@ public sealed partial class GraphCanvas : FrameworkElement
     private bool Link(DiagramNode to,Port toPort)
     {
         if (Page is null || _linkFrom is not Guid from || from == to.Id || Page.Edges.Count >= 12000 ||
-            Page.Nodes.FirstOrDefault(n=>n.Id==from) is not { } fromNode || !Page.Nodes.Contains(to)) return false;
+            Page.Nodes.FirstOrDefault(n=>n.Id==from) is not { } fromNode || !Page.Nodes.Contains(to) ||
+            fromNode.Kind.IsMarkup() || to.Kind.IsMarkup()) return false;
         var srcId = from;
         var dstId = to.Id;
         var src = _linkPort;
@@ -384,7 +392,8 @@ public sealed partial class GraphCanvas : FrameworkElement
         var world = ToWorld(screen);
         if (Mode == Tool.Pan) { BeginPan(screen); return true; }
         if (Mode == Tool.Place) { AddAt(world); return false; }
-        if (Mode == Tool.Rectangle)
+        if (Mode == Tool.Annotation) { if (Page.Nodes.Count<5000) { AddAt(world,NodeKind.Annotation); EditMarkupRequested?.Invoke(); } return false; }
+        if (Mode is Tool.Rectangle or Tool.Region)
         {
             if (Page.Nodes.Count>=5000) return false;
             SelectNodes([]);
@@ -396,7 +405,12 @@ public sealed partial class GraphCanvas : FrameworkElement
         var node = FindNode(world);
         if (Mode == Tool.Select && !extended && clicks > 1 && node is not null)
         {
-            if (InterfaceRowAt(node,world) is { } row && (node.PlainTable || world.X>=GraphPainter.RowNameX(node)-4 && world.X<node.Bounds.Right-13))
+            if (node.Kind.IsMarkup())
+            {
+                SelectNodes([node.Id]);
+                EditMarkupRequested?.Invoke();
+            }
+            else if (InterfaceRowAt(node,world) is { } row && (node.PlainTable || world.X>=GraphPainter.RowNameX(node)-4 && world.X<node.Bounds.Right-13))
                 BeginInlineEdit(node,InlineField.PortName,row,ColumnAt(node,world));
             else if (node.ChildPageId.HasValue) EnterChild?.Invoke(node);
             else if (node.Kind!=NodeKind.Junction)
@@ -445,7 +459,10 @@ public sealed partial class GraphCanvas : FrameworkElement
             EdgeId = null;
             NotifySelection();
             _start.Clear();
-            foreach (var n in Page.Nodes.Where(n => Nodes.Contains(n.Id))) _start[n.Id] = new(n.X,n.Y);
+            var frames=Page.Nodes.Where(n=>n.Kind==NodeKind.Region && Nodes.Contains(n.Id)).Select(n=>n.Bounds).ToArray();
+            foreach (var n in Page.Nodes.Where(n => Nodes.Contains(n.Id) ||
+                frames.Any(f=>f.Contains(new(n.Bounds.X,n.Bounds.Y)) && f.Contains(new(n.Bounds.Right,n.Bounds.Bottom)))))
+                _start[n.Id] = new(n.X,n.Y);
             _moveAnchor = _start[node.Id];
             _moveMin = new(_start.Values.Min(n=>n.X),_start.Values.Min(n=>n.Y));
             _moveMax = new(_start.Values.Max(n=>n.X),_start.Values.Max(n=>n.Y));
@@ -514,7 +531,9 @@ public sealed partial class GraphCanvas : FrameworkElement
         if (op == Gesture.Box && (screen - _origin).Length > 4)
         {
             var rect = Box.Between(ToWorld(_origin),ToWorld(screen));
-            var found = Page.Nodes.Where(n => rect.Intersects(n.Bounds)).Select(n => n.Id).ToArray();
+            var found = Page.Nodes.Where(n => n.Kind==NodeKind.Region ?
+                rect.Contains(new(n.Bounds.X,n.Bounds.Y)) && rect.Contains(new(n.Bounds.Right,n.Bounds.Bottom)) :
+                rect.Intersects(n.Bounds)).Select(n => n.Id).ToArray();
             if (!_extended) Nodes.Clear();
             Nodes.UnionWith(found);
             EdgeId = null;

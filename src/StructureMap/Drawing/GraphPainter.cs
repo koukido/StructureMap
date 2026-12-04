@@ -13,7 +13,7 @@ internal readonly record struct EdgeDrawing(DiagramEdge Edge, EdgePath Path)
     public Pt? CommonStem { get; init; }
 }
 
-internal static class GraphPainter
+internal static partial class GraphPainter
 {
     public static readonly Brush Paper = ColorOf("#F5F7FA");
     public static readonly Brush Ink = ColorOf("#213340");
@@ -41,7 +41,7 @@ internal static class GraphPainter
     { InterfaceDirection.Input=>InputInk, InterfaceDirection.Output=>OutputInk, _=>NodeColor(NodeKind.InterfaceTable) };
     internal static (Pt Top,Pt Tip,Pt Bottom) OutputMark(Pt p) =>
         (p+new Pt(-1.25,-2.1),p+new Pt(1.2,0),p+new Pt(-1.25,2.1));
-    internal static IReadOnlyList<Port> BodyPorts(NodeKind kind) => kind==NodeKind.InterfaceTable ? [] : Routing.Ports;
+    internal static IReadOnlyList<Port> BodyPorts(NodeKind kind) => kind==NodeKind.InterfaceTable || kind.IsMarkup() ? [] : Routing.Ports;
     internal static double RowNameX(Box box) => box.X+62;
     internal static double RowNameX(DiagramNode node) => node.PlainTable ? node.X+10 : RowNameX(node.Bounds);
     internal static bool PlainNode(DiagramNode node) => node.PlainTable || node.Kind==NodeKind.TextBox;
@@ -93,12 +93,13 @@ internal static class GraphPainter
         return b;
     }
 
-    public static Brush NodeColor(NodeKind k) => Colors[(int)k];
-    public static Brush NodeTint(NodeKind k) => Tints[(int)k];
+    public static Brush NodeColor(NodeKind k) => k.IsMarkup() ? MarkupInk(0) : Colors[(int)k];
+    public static Brush NodeTint(NodeKind k) => k.IsMarkup() ? MarkupFill(0) : Tints[(int)k];
     public static string KindName(NodeKind k) => k switch
     {
         NodeKind.Resource => UiStrings.T("资源"), NodeKind.Storage => UiStrings.T("存储"), NodeKind.Device => UiStrings.T("设备"), NodeKind.Note => UiStrings.T("概念"),
-        NodeKind.InterfaceTable => UiStrings.T("接口表"), NodeKind.Junction => UiStrings.T("分流点"), NodeKind.TextBox=>UiStrings.T("文本框"), _ => UiStrings.T("模块")
+        NodeKind.InterfaceTable => UiStrings.T("接口表"), NodeKind.Junction => UiStrings.T("分流点"), NodeKind.TextBox=>UiStrings.T("文本框"),
+        NodeKind.Region=>UiStrings.T("分组框"), NodeKind.Annotation=>UiStrings.T("批注"), _ => UiStrings.T("模块")
     };
     internal static string InterfaceLabel(InterfaceDirection dir) => dir switch
     { InterfaceDirection.Input=>UiStrings.T("输入"), InterfaceDirection.Output=>UiStrings.T("输出"), InterfaceDirection.None=>UiStrings.T("无端口"), _=>UiStrings.T("双向") };
@@ -177,7 +178,7 @@ internal static class GraphPainter
             var bb = CurrentBounds(b);
             var targetKey = (edge.To,edge.ToRowId,edge.ToSide);
             var nearby = ab.Union(bb).Inflate(190);
-            var obstacles = adaptive ? page.Nodes.Where(n=>n.Id!=a.Id && n.Id!=b.Id && n.Kind!=NodeKind.Junction)
+            var obstacles = adaptive ? page.Nodes.Where(n=>n.Id!=a.Id && n.Id!=b.Id && n.Kind!=NodeKind.Junction && !n.Kind.IsMarkup())
                 .Select(n=>n.Bounds.Inflate(7)).Where(nearby.Intersects).ToArray() : [];
             var occupancy = new List<(Pt A,Pt B,bool Shared)>();
             if (adaptive)
@@ -249,6 +250,7 @@ internal static class GraphPainter
 
     public static void Node(DrawingContext dc, DiagramNode node, bool selected, bool hovered, bool ports, double dpi,bool resize=false)
     {
+        if (node.Kind.IsMarkup()) { Markup(dc,node,selected,resize,dpi); return; }
         var r = node.Bounds;
         var accent = NodeColor(node.Kind);
         if (node.Kind == NodeKind.Junction)
@@ -379,6 +381,7 @@ internal static class GraphPainter
 
     public static void DrawPage(DrawingContext dc, DiagramPage page, double dpi)
     {
+        foreach(var frame in page.Nodes.Where(n=>n.Kind==NodeKind.Region)) Markup(dc,frame,false,false,dpi);
         var routes=Routes(page);
         foreach (var e in routes) Edge(dc,e,false,dpi);
         foreach (var route in routes)
@@ -387,6 +390,6 @@ internal static class GraphPainter
                 dc.DrawLine(new Pen(SharedInk,2.2),W(join),W(route.Path.Points[^1]));
                 dc.DrawEllipse(SharedInk,new Pen(Brushes.White,1),W(join),3.4,3.4);
             }
-        foreach (var n in page.Nodes) Node(dc,n,false,false,false,dpi);
+        foreach (var n in page.Nodes.Where(n=>n.Kind!=NodeKind.Region)) Node(dc,n,false,false,false,dpi);
     }
 }

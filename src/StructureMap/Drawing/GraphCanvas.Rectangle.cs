@@ -29,7 +29,7 @@ public sealed partial class GraphCanvas
         var bounds=_rectangle;
         _rectangle=null;
         if (bounds is not { } box || Page is not { Nodes.Count:<5000 } page || (screen-_origin).Length<4) return;
-        var n=new DiagramNode { Kind=NodeKind.TextBox,Title="" };
+        var n=new DiagramNode { Kind=Mode==Tool.Region ? NodeKind.Region : NodeKind.TextBox,Title=Mode==Tool.Region ? UiStrings.T("分组框") : "" };
         (n.X,n.Y,n.Width,n.Height)=(box.X,box.Y,box.Width,box.Height);
         page.Nodes.Add(n);
         Mode=Tool.Select;
@@ -39,7 +39,7 @@ public sealed partial class GraphCanvas
 
     private void ConvertToTable(DiagramNode node)
     {
-        if (Page is null || !Page.Nodes.Contains(node) || node.Kind==NodeKind.InterfaceTable || node.Kind==NodeKind.Junction) return;
+        if (Page is null || !Page.Nodes.Contains(node) || node.Kind==NodeKind.InterfaceTable || node.Kind==NodeKind.Junction || node.Kind.IsMarkup()) return;
         node.Kind=NodeKind.InterfaceTable;
         node.PlainTable=true;
         node.Interfaces=[new() { Name="",Direction=InterfaceDirection.None },new() { Name="",Direction=InterfaceDirection.None },

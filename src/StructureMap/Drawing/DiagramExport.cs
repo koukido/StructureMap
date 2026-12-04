@@ -125,6 +125,8 @@ internal static class DiagramExport
         writer.WriteAttributeString("font-family",$"{UiLanguage.FontName}, Microsoft YaHei UI, Yu Gothic UI, sans-serif");
         writer.WriteElementString("title",Svg,page.Title);
         RectElement(bounds,"white",null,0);
+        foreach(var frame in page.Nodes.Where(n=>n.Kind==NodeKind.Region && (!viewport || n.Bounds.Intersects(bounds))))
+            DrawMarkup(frame);
 
         var routes=GraphPainter.Routes(page).Where(r=>!viewport ||
             Box.Between(new(r.Path.Points.Min(p=>p.X),r.Path.Points.Min(p=>p.Y)),
@@ -161,7 +163,8 @@ internal static class DiagramExport
         foreach (var node in page.Nodes)
         {
             var r = node.Bounds;
-            if (viewport && !r.Intersects(bounds)) continue;
+            if (node.Kind==NodeKind.Region || viewport && !r.Intersects(bounds)) continue;
+            if (node.Kind==NodeKind.Annotation) { DrawMarkup(node); continue; }
             var accent = Color(GraphPainter.NodeColor(node.Kind));
             if (node.Kind == NodeKind.Junction)
             {
@@ -218,6 +221,23 @@ internal static class DiagramExport
             }
         }
         writer.WriteEndElement();
+
+        void DrawMarkup(DiagramNode n)
+        {
+            var r=n.Bounds;
+            var ink=Color(GraphPainter.MarkupInk(n.MarkupColor));
+            var fill=Color(GraphPainter.MarkupFill(n.MarkupColor));
+            bool frame=n.Kind==NodeKind.Region;
+            if(frame) RectElement(GraphPainter.MarkupHeading(r),fill,null,0);
+            RectElement(r,frame?"none":fill,ink,5);
+            Text(FitText(n.Title,GraphPainter.MarkupTitleSize,r.Width-26,true),r.X+12,r.Y+19,GraphPainter.MarkupTitleSize,ink,bold:true);
+            if(!frame)
+            {
+                int i=0;
+                foreach(var line in GraphPainter.MarkupLines(n,r))
+                    Text(FitText(line,GraphPainter.MarkupBodySize,r.Width-26,false),r.X+12,r.Y+45+i++*GraphPainter.MarkupLineHeight,GraphPainter.MarkupBodySize,Color(GraphPainter.Ink));
+            }
+        }
 
         void Element(string name, params (string Key, string? Value)[] attributes)
         {

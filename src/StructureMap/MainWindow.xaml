@@ -64,7 +64,7 @@
           <Button Style="{StaticResource HeaderButton}" Click="OpenClick" ToolTip="{local:UiText '项目库 / 历史 (Ctrl+O)'}" AutomationProperties.Name="{local:UiText '项目库'}">
             <TextBlock Style="{StaticResource Icon}" Text="&#xE81C;"/>
           </Button>
-          <Button Style="{StaticResource HeaderButton}" Click="SaveClick" ToolTip="{local:UiText '保存到项目库 (Ctrl+S)'}" AutomationProperties.Name="{local:UiText '保存'}">
+          <Button x:Name="SaveButton" Style="{StaticResource HeaderButton}" Click="SaveClick" ToolTip="{local:UiText '保存 (Ctrl+S)'}" AutomationProperties.Name="{local:UiText '保存'}">
             <TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/>
           </Button>
           <Button Style="{StaticResource HeaderButton}" Click="ExportClick" ToolTip="{local:UiText '导出当前画面、JSON 或完整 AI 讨论资料'}" AutomationProperties.Name="{local:UiText '导出'}">
@@ -122,6 +122,8 @@
         <Button x:Name="AddPortButton" Content="{local:UiText '＋ 接口行'}" Click="AddPortClick" Margin="0,0,6,0" ToolTip="{local:UiText '先点选一张接口表'}"/>
         <Button x:Name="InsertJunctionButton" Content="{local:UiText '线上插分流点'}" Click="SplitLineClick" Margin="0,0,6,0" ToolTip="{local:UiText '选中连线后插入；也可在连线上右键'}"/>
         <Button Content="{local:UiText '编辑属性'}" Click="EditVisibleClick" Margin="0,0,6,0" ToolTip="{local:UiText '查看或编辑选中项；在这里创建子图、改接口名和方向'}"/>
+        <Button x:Name="RegionButton" Content="{local:UiText '＋ 分组框'}" Click="RegionClick" Margin="0,0,6,0" ToolTip="{local:UiText '在画布拖出分组框'}"/>
+        <Button x:Name="AnnotationButton" Content="{local:UiText '＋ 批注'}" Click="AnnotationClick" Margin="0,0,6,0" ToolTip="{local:UiText '在画布点击放置批注'}"/>
         <Button x:Name="EditQueueToggle" Content="{local:UiText '暂停队列'}" Click="EditQueueClick" Margin="0,0,6,0" Visibility="Collapsed"/>
         <Button x:Name="CancelQueueButton" Content="{local:UiText '取消待执行'}" Click="CancelQueueClick" Margin="0,0,6,0"
                 ToolTip="{local:UiText '不撤销已绘制内容；只取消后面的操作'}" Visibility="Collapsed"/>
@@ -225,6 +227,8 @@
                 Click="ShowVersionClick" ToolTip="{local:UiText '查看程序版本与更新记录'}" AutomationProperties.Name="{local:UiText '程序版本与更新记录'}" Margin="0,0,8,0"/>
         <TextBlock x:Name="Counts" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="0,0,17,0"/>
         <TextBlock x:Name="GpuLabel" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="0,0,17,0"/>
+        <Button x:Name="FileLocationButton" DockPanel.Dock="Left" Click="ProjectFileMenuClick" MinHeight="24" VerticalAlignment="Center"
+                Padding="8,1" Margin="0,0,8,0" AutomationProperties.Name="{local:UiText '项目文件与保存位置'}"/>
         <TextBlock x:Name="StatusText" VerticalAlignment="Center" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </Border>

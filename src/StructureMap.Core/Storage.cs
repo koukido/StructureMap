@@ -74,6 +74,7 @@ public static class DocumentFile
                 p.Nodes.Count > 5000 || p.Edges.Count > 12000)
                 throw new InvalidDataException(L10n.T("图页信息或图元数量有误。"));
             var nodes = new HashSet<Guid>();
+            var markup = new HashSet<Guid>();
             var ports = new Dictionary<Guid,HashSet<(Guid,Side)>>();
             foreach (var n in p.Nodes)
             {
@@ -81,6 +82,9 @@ public static class DocumentFile
                     !Valid(n.Title, 120) || !Valid(n.Detail, 240) || !Valid(n.Notes, 8000) ||
                     !At(n.X) || !At(n.Y) || !Size(n.Width, 92) || !Size(n.Height, 60))
                     throw new InvalidDataException(L10n.T("节点数据有误。"));
+                if (n.MarkupColor is <0 or >3 || n.Kind.IsMarkup() && n.ChildPageId.HasValue)
+                    throw new InvalidDataException(L10n.T("节点数据有误。"));
+                if (n.Kind.IsMarkup()) markup.Add(n.Id);
                 if (n.ChildPageId is Guid child && (child == Guid.Empty || !owners.TryAdd(child,p.Id)))
                     throw new InvalidDataException(L10n.T("子图 ID 无效或被多个节点引用。"));
                 if (n.Interfaces is null || n.Interfaces.Count > PortLayout.MaxRows || (n.Interfaces.Count > 0 && n.Kind != NodeKind.InterfaceTable))
@@ -103,7 +107,7 @@ public static class DocumentFile
             foreach (var e in p.Edges)
             {
                 if (e is null || e.Id == Guid.Empty || !edges.Add(e.Id) || e.From == e.To || !nodes.Contains(e.From) ||
-                    !nodes.Contains(e.To) || !Enum.IsDefined(e.Direction) || !Enum.IsDefined(e.Route) ||
+                    !nodes.Contains(e.To) || markup.Contains(e.From) || markup.Contains(e.To) || !Enum.IsDefined(e.Direction) || !Enum.IsDefined(e.Route) ||
                     !Enum.IsDefined(e.FromSide) || !Enum.IsDefined(e.ToSide) ||
                     e.ColorSlot is < 0 or > 7 ||
                     e.FromOffset is not (>= 0 and <= 1) || e.ToOffset is not (>= 0 and <= 1) ||

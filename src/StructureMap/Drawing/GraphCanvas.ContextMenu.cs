@@ -12,6 +12,7 @@ public sealed partial class GraphCanvas
     private bool _contextMenuOpen;
     private Tool? _returnTool;
     internal event Action? EditPropertiesRequested;
+    internal event Action? EditMarkupRequested;
     internal event Action? DeleteRequested;
     internal event Action<Guid>? DisconnectRequested;
     internal event Action<Pt>? PasteRequested;
@@ -70,6 +71,12 @@ public sealed partial class GraphCanvas
         if (node is not null)
         {
             if (!Nodes.Contains(node.Id)) SelectNodes([node.Id]);
+            if (node.Kind.IsMarkup())
+            {
+                Add(UiStrings.T("编辑属性"),()=>{ SelectNodes([node.Id]); EditMarkupRequested?.Invoke(); });
+                Add(UiStrings.T("删除所选标记"),()=>DeleteRequested?.Invoke());
+                return menu;
+            }
             if (_linkFrom is Guid pending && pending != node.Id)
                 Add(UiStrings.T("接到这里"),()=>Link(node,hit.Port),page.Edges.Count<12000);
             if (hit.Port.RowId.HasValue || node.Kind != NodeKind.InterfaceTable)
@@ -160,6 +167,12 @@ public sealed partial class GraphCanvas
         var more=Group("更多节点类型");
         foreach (var kind in new[] { NodeKind.Process,NodeKind.Resource,NodeKind.Storage,NodeKind.Device,NodeKind.Junction }) AddKind(kind,more);
         if (connect) AddKind(NodeKind.Note,more);
+        else
+        {
+            var markup=Group("画布标记");
+            Add(UiStrings.T("＋ 分组框"),()=>Mode=Tool.Region,page.Nodes.Count<5000,markup);
+            Add(UiStrings.T("＋ 批注"),()=>{ AddAt(world,NodeKind.Annotation); EditMarkupRequested?.Invoke(); },page.Nodes.Count<5000,markup);
+        }
         Separate();
         if (connect) Add(UiStrings.T("取消连线"),CancelDraft);
         else

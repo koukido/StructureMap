@@ -408,3 +408,42 @@ AI 资料的文件名重复；请选择一个空的导出位置。	A discussion 
 下端口	Bottom port	下ポート
 上下端口	Top and bottom ports	上下のポート
 右键单元格设置行列和端口	Right-click a cell to edit rows, columns, or ports	セルを右クリックして行・列とポートを設定
+保存 (Ctrl+S)	Save (Ctrl+S)	保存 (Ctrl+S)
+项目文件与保存位置	Project file and save location	プロジェクトファイルと保存先
+原保存文件已找不到	Saved file not found	保存済みファイルが見つかりません
+导入副本 · 未保存	Imported copy · Not saved	インポートしたコピー・未保存
+尚未保存	Not saved yet	未保存
+有未保存修改	Unsaved changes	未保存の変更あり
+已保存 {0}	Saved {0}	保存済み {0}
+已保存	Saved	保存済み
+导入来源（不会覆盖）：{0}	Imported from (will not overwrite): {0}	インポート元（上書きしません）：{0}
+首次保存到：{0}	First save goes to: {0}	初回の保存先：{0}
+点击查看保存和定位选项	Click for save and file location options	クリックして保存とファイルの場所を表示
+另存为项目文件	Save project as…	プロジェクトに名前を付けて保存…
+结构图文件 (*.structmap)|*.structmap	StructureMap project (*.structmap)|*.structmap	StructureMap プロジェクト (*.structmap)|*.structmap
+这个文件正在另一个窗口中编辑。请选择不同的文件。	This file is open in another window. Choose a different file.	別のウィンドウで編集中です。別のファイルを選択してください。
+保存失败。当前修改没有丢失。	Save failed. Your edits are still in this window.	保存に失敗しました。現在の編集内容はウィンドウに残っています。
+请选择 .structmap 项目文件。	Choose a .structmap project file.	.structmap プロジェクトファイルを選択してください。
+在文件夹中显示	Show in folder	フォルダーで表示
+复制项目文件路径	Copy project file path	プロジェクトファイルのパスをコピー
+打开项目库文件夹	Open library folder	ライブラリフォルダーを開く
+找不到文件或文件夹：{0}	File or folder not found: {0}	ファイルまたはフォルダーが見つかりません：{0}
+当前项目有未保存的修改。是否保存？	Save changes to this project before continuing?	現在のプロジェクトに未保存の変更があります。保存しますか？
+打开原文件	Open original file	元のファイルを開く
+按项目名称或文件名筛选	Filter by project or file name	プロジェクト名またはファイル名で絞り込む
+搜索项目	Search projects	プロジェクトを検索
+没有匹配的项目	No matching projects	一致するプロジェクトがありません
+分组框	Group frame	グループ枠
+批注	Annotation	注釈
+＋ 分组框	＋ Frame	＋ グループ枠
+＋ 批注	＋ Annotation	＋ 注釈
+在画布拖出分组框	Drag a group frame on the canvas	キャンバス上でドラッグしてグループ枠を描く
+在画布点击放置批注	Click the canvas to add an annotation	キャンバスをクリックして注釈を配置
+标题	Title	タイトル
+批注正文	Annotation text	注釈の本文
+标记颜色	Markup color	マークの色
+红	Red	赤
+删除所选标记	Delete selected markup	選択したマークを削除
+此图页没有流程节点。	This page has no flow nodes.	この図ページにはフローノードがありません。
+画布标记	Canvas markup	キャンバスのマーク
+保存目标已被其他程序修改或移走。请另存为，避免覆盖原文件。	The saved file was changed or moved outside StructureMap. Save as a new file to protect the original.	保存先のファイルが外部で変更または移動されました。元のファイルを保護するため、名前を付けて保存してください。

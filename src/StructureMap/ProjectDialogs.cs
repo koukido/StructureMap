@@ -15,8 +15,13 @@ internal sealed class ProjectPicker : Window
     private readonly TextBlock _message = new() { Foreground = GraphPainter.Muted, TextWrapping=TextWrapping.Wrap, Margin=new(0,0,0,10) };
     private readonly Button _open;
     private readonly Button _delete;
+    private readonly Button _reveal;
+    private readonly TextBox _search = new() { MinHeight=27, Margin=new(0,0,0,7) };
+    private readonly TextBlock _selectedPath = new() { TextTrimming=TextTrimming.CharacterEllipsis, Foreground=GraphPainter.Muted, Margin=new(0,7,0,0) };
+    private IReadOnlyList<StoredProject> _projects = [];
     public DiagramDocument? Document { get; private set; }
     public string? SavedPath { get; private set; }
+    internal string? ImportedPath { get; private set; }
     internal bool LanguageChanged { get; private set; }
 
     public ProjectPicker(ProjectLibrary library, string? active = null, bool reloadLanguage = false)
@@ -25,9 +30,9 @@ internal sealed class ProjectPicker : Window
         _active = active;
         Title = UiStrings.T("项目库");
         Width = 590;
-        Height = 410;
-        MinWidth = 500;
-        MinHeight = 340;
+        Height = 475;
+        MinWidth = 550;
+        MinHeight = 408;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         FontFamily = UiLanguage.Font;
         Background = GraphPainter.ColorOf("#F5F7FA");
@@ -44,8 +49,17 @@ internal sealed class ProjectPicker : Window
         heading.Children.Add(language);
         heading.Children.Add(new TextBlock { Text=UiStrings.T("项目库"),FontSize=21,FontWeight=FontWeights.SemiBold });
         top.Children.Add(heading);
-        top.Children.Add(new TextBlock { Text=library.Root,TextTrimming=TextTrimming.CharacterEllipsis,
-            ToolTip=library.Root, Foreground=GraphPainter.Muted, Margin=new(0,6,0,13) });
+        var location = new DockPanel { Margin=new(0,6,0,10) };
+        var folder = DialogUi.Button(UiStrings.T("打开项目库文件夹"),()=>ProjectFilesUi.Reveal(this,library.Root,select:false));
+        DockPanel.SetDock(folder,Dock.Right);
+        location.Children.Add(folder);
+        location.Children.Add(new TextBlock { Text=library.Root,TextTrimming=TextTrimming.CharacterEllipsis,
+            ToolTip=library.Root, Foreground=GraphPainter.Muted,VerticalAlignment=VerticalAlignment.Center });
+        top.Children.Add(location);
+        _search.ToolTip=UiStrings.T("按项目名称或文件名筛选");
+        AutomationProperties.SetName(_search,UiStrings.T("搜索项目"));
+        top.Children.Add(new TextBlock { Text=UiStrings.T("搜索项目"), Foreground=GraphPainter.Muted, Margin=new(0,0,0,3) });
+        top.Children.Add(_search);
         top.Children.Add(_message);
         DockPanel.SetDock(top,Dock.Top);
         panel.Children.Add(top);
@@ -55,12 +69,18 @@ internal sealed class ProjectPicker : Window
         commands.Children.Add(DialogUi.Button(UiStrings.T("新建项目"),() => Choose(DiagramDocument.Empty(),null)));
         commands.Children.Add(DialogUi.Button(UiStrings.T("查看示例"),() => Choose(Sample.Create(),null)));
         commands.Children.Add(DialogUi.Button(UiStrings.T("导入文件"),Import));
+        commands.Children.Add(DialogUi.Button(UiStrings.T("打开原文件"),OpenExternal));
+        _reveal=DialogUi.Button(UiStrings.T("在文件夹中显示"),()=>{ if(Selected is { } file) ProjectFilesUi.Reveal(this,file.Path,select:true); });
+        commands.Children.Add(_reveal);
         _delete = DialogUi.Button(UiStrings.T("删除"),Delete);
         commands.Children.Add(_delete);
         _open = DialogUi.Button(UiStrings.T("打开"),Open);
         _open.IsDefault = true;
         commands.Children.Add(_open);
         panel.Children.Add(commands);
+        DockPanel.SetDock(_selectedPath,Dock.Bottom);
+        panel.Children.Add(_selectedPath);
+        _search.TextChanged+=(_,_)=>ApplyFilter();
         AutomationProperties.SetName(_list,UiStrings.T("最近保存的项目"));
         _list.SelectionChanged += (_,_) => UpdateCommands();
         _list.MouseDoubleClick += (_,e) => { if (ItemsControl.ContainerFromElement(_list,e.OriginalSource as DependencyObject) is ListBoxItem) Open(); };
@@ -76,22 +96,34 @@ internal sealed class ProjectPicker : Window
     {
         try
         {
-            var list = _library.List();
-            _list.ItemsSource = list;
-            _message.Text = list.Count==0 ? UiStrings.T("还没有保存的项目") : UiStrings.T("最近保存");
+            _projects = _library.List();
+            ApplyFilter();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _message.Text=e.Message; }
         UpdateCommands();
     }
+    private void ApplyFilter()
+    {
+        var term=_search.Text.Trim();
+        var items=_projects.Where(x=>x.Title.Contains(term,StringComparison.CurrentCultureIgnoreCase) ||
+            Path.GetFileName(x.Path).Contains(term,StringComparison.CurrentCultureIgnoreCase)).ToArray();
+        _list.ItemsSource=items;
+        _message.Text=items.Length>0 ? UiStrings.T("最近保存") :
+            _projects.Count==0 ? UiStrings.T("还没有保存的项目") : UiStrings.T("没有匹配的项目");
+    }
     private void UpdateCommands()
     {
         _open.IsEnabled = Selected is not null;
+        _reveal.IsEnabled=Selected is not null;
+        _selectedPath.Text=Selected?.Path ?? "";
+        _selectedPath.ToolTip=Selected?.Path;
         _delete.IsEnabled = Selected is { } project && !IsOpenProject(project);
     }
-    private void Choose(DiagramDocument doc,string? path)
+    private void Choose(DiagramDocument doc,string? path,string? imported=null)
     {
         Document = doc;
         SavedPath = path;
+        ImportedPath=imported;
         DialogResult = true;
     }
     private void Open() { if (Selected is { } project) Read(project.Path,true); }
@@ -101,9 +133,15 @@ internal sealed class ProjectPicker : Window
             Filter=UiStrings.T("结构图项目 (*.structmap;*.json)|*.structmap;*.json") };
         if (dialog.ShowDialog(this)==true) Read(dialog.FileName,false);
     }
+    private void OpenExternal()
+    {
+        var dialog=new OpenFileDialog { Title=UiStrings.T("打开原文件"),CheckFileExists=true,
+            Filter=UiStrings.T("结构图文件 (*.structmap)|*.structmap") };
+        if (dialog.ShowDialog(this)==true) Read(dialog.FileName,true);
+    }
     private void Read(string path,bool managed)
     {
-        try { Choose(DocumentFile.Read(path),managed ? path : null); }
+        try { Choose(DocumentFile.Read(path),managed ? path : null,managed ? null : path); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
         { DialogUi.Error(this,e.Message); }
     }

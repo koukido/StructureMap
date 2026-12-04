@@ -91,6 +91,8 @@ internal sealed class GpuPainter : IDisposable
             var o = canvas.Offset;
             target.Transform = new Matrix3x2(z,0,0,z,(float)o.X,(float)o.Y);
             var moving = canvas.MovingNode;
+            foreach(var frame in page.Nodes.Where(n=>n.Kind==NodeKind.Region))
+                DrawMarkup(target,frame,frame.Bounds,canvas.Nodes.Contains(frame.Id),canvas.ShowsResize(frame.Id));
             var routes=GraphPainter.Routes(page,moving);
             foreach (var edge in routes)
                 DrawEdge(target,edge,edge.Edge.Id == canvas.EdgeId,edge.Edge.Id == canvas.CollaborationMark?.EdgeId,
@@ -105,6 +107,7 @@ internal sealed class GpuPainter : IDisposable
 
             foreach (var node in page.Nodes)
             {
+                if(node.Kind==NodeKind.Region) continue;
                 var reveal = canvas.NodeReveal(node.Id);
                 if (reveal <= 0) continue;
                 var bounds = moving?.Id == node.Id ? moving.Value.Bounds : node.Bounds;
@@ -168,6 +171,7 @@ internal sealed class GpuPainter : IDisposable
 
     private void DrawNode(ID2D1RenderTarget t, DiagramNode n,Box r,bool selected,bool hovered,GraphCanvas canvas)
     {
+        if(n.Kind.IsMarkup()) { DrawMarkup(t,n,r,selected,canvas.ShowsResize(n.Id)); return; }
         var color = GraphPainter.NodeColor(n.Kind);
         if (n.Kind == NodeKind.Junction)
         {
@@ -317,6 +321,28 @@ internal sealed class GpuPainter : IDisposable
             sink.Close();
         }
         t.FillGeometry(geometry,color);
+    }
+
+    private void DrawMarkup(ID2D1RenderTarget t,DiagramNode n,Box r,bool selected,bool resize)
+    {
+        var ink=GraphPainter.MarkupInk(n.MarkupColor);
+        var fill=GraphPainter.MarkupFill(n.MarkupColor);
+        bool frame=n.Kind==NodeKind.Region;
+        var border=new RoundedRectangle(R(r),5,5);
+        if(frame) t.FillRectangle(R(GraphPainter.MarkupHeading(r)),BrushFor(t,fill));
+        else t.FillRoundedRectangle(border,BrushFor(t,fill));
+        t.DrawRoundedRectangle(border,BrushFor(t,ink),selected?2.75f:1.7f);
+        Label(t,n.Title,new(r.X+12,r.Y+5),(float)GraphPainter.MarkupTitleSize,r.Width-26,ink,true);
+        if(!frame)
+        {
+            int i=0;
+            foreach(var line in GraphPainter.MarkupLines(n,r))
+                Label(t,line,new(r.X+12,r.Y+32+i++*GraphPainter.MarkupLineHeight),
+                    (float)GraphPainter.MarkupBodySize,r.Width-26,GraphPainter.Ink);
+        }
+        if(resize)
+            foreach(var corner in GraphCanvas.ResizeCorners(n.Kind))
+                Round(t,GraphPainter.ResizeGrip(r,n.Kind,corner),2,White,ink,1.25f);
     }
 
     private void Label(ID2D1RenderTarget t,string text,Pt origin,float size,double width,Brush brush,bool bold=false)

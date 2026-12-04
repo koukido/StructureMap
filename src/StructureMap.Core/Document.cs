@@ -1,7 +1,11 @@
 namespace StructureMap.Core;
 
 public enum PageKind { Logical, Physical, MindMap, Free }
-public enum NodeKind { Process, Resource, Storage, Device, Note, InterfaceTable, Junction, TextBox }
+public enum NodeKind { Process, Resource, Storage, Device, Note, InterfaceTable, Junction, TextBox, Region, Annotation }
+public static class NodeKinds
+{
+    public static bool IsMarkup(this NodeKind kind) => kind is NodeKind.Region or NodeKind.Annotation;
+}
 public enum InterfaceDirection { Input, Output, Both, None }
 public enum Direction { Forward, Both, None }
 public enum RouteKind { Straight, Elbow, Curve }
@@ -103,6 +107,8 @@ public sealed class DiagramNode
     public string Notes { get; set; } = "";
     public NodeKind Kind { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int MarkupColor { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool PlainTable { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? ChildPageId { get; set; }
@@ -124,7 +130,7 @@ public sealed class DiagramNode
     public DiagramNode CopyAt(double x, double y, bool keepId = false) => new()
     {
         Id = keepId ? Id : Guid.NewGuid(),
-        Title = Title, Detail = Detail, Notes = Notes, Kind = Kind, PlainTable = PlainTable,
+        Title = Title, Detail = Detail, Notes = Notes, Kind = Kind, PlainTable = PlainTable, MarkupColor = MarkupColor,
         X = x, Y = y, Width = Width, Height = Height,
         Interfaces = Interfaces.Select(p => p.Copy()).ToList(), Columns = Columns?.Select(p=>p.Copy()).ToList()
     };

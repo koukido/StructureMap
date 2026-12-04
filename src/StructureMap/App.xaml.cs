@@ -13,6 +13,14 @@ public partial class App : Application
     {
         base.OnStartup(e);
         UiLanguage.Load();
+        if (e.Args is ["--verify-files-markup",var filesOutput])
+        {
+            ShutdownMode=ShutdownMode.OnExplicitShutdown;
+            Directory.CreateDirectory(filesOutput);
+            try { Verification.VerifyFilesAndMarkup(filesOutput); Shutdown(0); }
+            catch(Exception ex) { File.WriteAllText(Path.Combine(filesOutput,"files-markup-failure.txt"),ex.ToString()); Shutdown(1); }
+            return;
+        }
         if (e.Args.Length == 2 && (e.Args[0] is "--demo-send" or "--queue-blender") && int.TryParse(e.Args[1],out var pid))
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -136,7 +144,7 @@ public partial class App : Application
             } while (picker.LanguageChanged);
         }
         var window = new MainWindow();
-        if (picker?.Document is { } document) window.SetDocument(document,picker.SavedPath);
+        if (picker?.Document is { } document) window.SetDocument(document,picker.SavedPath,picker.ImportedPath);
         MainWindow = window;
         ShutdownMode = ShutdownMode.OnLastWindowClose;
         window.Show();

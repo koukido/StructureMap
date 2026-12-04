@@ -18,8 +18,9 @@
 | Branch a connection | Right-click the connection and choose **Insert junction on connection**. Connect the resulting junction to the new destination. |
 | Explore nested diagrams | Right-click a node and choose **Create subdiagram**. Double-click the node to enter it, then use **Back**. |
 | Navigate | Middle-drag to pan; scroll to zoom; press `F` to fit the view or `G` to toggle grid snapping. |
-| Save and reopen | Press `Ctrl+S`. Use the project library (`Ctrl+O`) to reopen; **Import file** reads an existing `.structmap` or supported project JSON. |
+| Group and annotate | Choose **＋ Frame** and drag. Moving the frame by its title carries fully enclosed items. Choose **＋ Annotation** for a multiline note. Double-click markup to edit its title, text, or color. |
+| Save and reopen | Press `Ctrl+S`, or `Ctrl+Shift+S` to choose a location. Click the save status in the footer to locate your file. Use `Ctrl+O` to search the library. **Open original file** edits a `.structmap` in place; **Import file** leaves the source unchanged. |
 
-**Export** writes into `导出` beside the launcher. PNG and SVG capture the current viewport only; choose **AI discussion notes (Markdown)** to export the entire nested project with Mermaid and explicit port connections. Project data stays in the `项目库` folder. To carry your saved work to another copy, copy that folder or import individual `.structmap` files. Archive exports separately if you need them.
+**Export** writes into `导出`. PNG and SVG capture the current viewport only; choose **AI discussion notes (Markdown)** to export the entire nested project with Mermaid and explicit port connections. The default save folder is `项目库`. Projects with frames or annotations require 0.3.5 or a compatible newer version.
 
 **Compare** opens another project in a second window. Live editing is opt-in and local to the current Windows account; it does not sync with other computers. Human-authored diagram text is never translated by the app.

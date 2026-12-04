@@ -75,12 +75,12 @@ internal static class DiscussionExport
             Line();
             Line(UiStrings.T("### 结构图"));
             Line();
-            if (page.Nodes.Count==0) { Line(UiStrings.T("此图页为空。")); Line(); }
+            if (!page.Nodes.Any(n=>!n.Kind.IsMarkup())) { Line(UiStrings.T("此图页没有流程节点。")); Line(); }
             else
             {
                 Line("~~~mermaid");
                 Line("flowchart TD");
-                foreach (var n in page.Nodes.Select((node,i)=>(node,key:NodeKey(i))))
+                foreach (var n in page.Nodes.Select((node,i)=>(node,key:NodeKey(i))).Where(n=>!n.node.Kind.IsMarkup()))
                     Line($"  {n.key}[\"{GraphLabel(n.key+" "+n.node.Title)}\"]");
                 foreach (var r in links)
                 {

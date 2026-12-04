@@ -38,7 +38,7 @@ public partial class MainWindow : Window
             gpu.Status += (name,error) => { GpuLabel.Text = name; GpuLabel.ToolTip = error ?? UiStrings.T("Direct2D 硬件画布；不使用软件回退"); };
             CanvasSite.Children.Add(gpu);
         }
-        FillChoices(NodeKindPicker, Enum.GetValues<NodeKind>(), GraphPainter.KindName, NodeKind.TextBox);
+        FillChoices(NodeKindPicker, Enum.GetValues<NodeKind>().Where(k=>!k.IsMarkup()), GraphPainter.KindName, NodeKind.TextBox);
         CanvasView.PlaceKind=NodeKind.TextBox;
         FillChoices(DirectionPicker, Enum.GetValues<Direction>(), DirectionName, Direction.Forward);
         NodeKindPicker.SelectionChanged += (_,_) =>
@@ -56,6 +56,7 @@ public partial class MainWindow : Window
         CanvasView.EditName += () => { OpenInspector(); _nameEditor?.Focus(); _nameEditor?.SelectAll(); };
         CanvasView.EnterChild += async node => await EnterChildPage(node);
         CanvasView.EditPropertiesRequested += OpenInspector;
+        CanvasView.EditMarkupRequested += () => { OpenInspector(); (_annotationEditor??_nameEditor)?.Focus(); };
         CanvasView.DeleteRequested += DeleteSelection;
         CanvasView.DisconnectRequested += DisconnectEdge;
         CanvasView.PasteRequested += at => PasteNodes(at);
@@ -72,11 +73,13 @@ public partial class MainWindow : Window
         SizeChanged += (_,_) => UpdateCompactLayout();
     }
 
-    internal void SetDocument(DiagramDocument document, string? path)
+    internal void SetDocument(DiagramDocument document, string? path, string? importedFrom = null)
     {
         ResetLiveDocument();
         _session = new(document);
         _file = path;
+        _importedFrom = importedFrom;
+        RecordSavedFile(path);
         CanvasView.Mode = Tool.Select;
         ShowPage(document.Pages[0].Id, fit: true);
     }
@@ -118,7 +121,7 @@ public partial class MainWindow : Window
                 n.Title.Contains(term,StringComparison.CurrentCultureIgnoreCase) ||
                 n.Detail.Contains(term,StringComparison.CurrentCultureIgnoreCase) ||
                 n.Notes.Contains(term,StringComparison.CurrentCultureIgnoreCase))
-                .Select(n => new NodeItem(n.Id,n.Title,GraphPainter.NodeColor(n.Kind))).ToArray();
+                .Select(n => new NodeItem(n.Id,n.Title,n.Kind.IsMarkup()?GraphPainter.MarkupInk(n.MarkupColor):GraphPainter.NodeColor(n.Kind))).ToArray();
             OutlineList.ItemsSource = items;
             OutlineList.SelectedItem = CanvasView.Nodes.Count == 1 ? items.FirstOrDefault(n => CanvasView.Nodes.Contains(n.Id)) : null;
         }
@@ -145,10 +148,12 @@ public partial class MainWindow : Window
         PageNotes.Text = Current.Notes.Split('\n')[0].Trim();
         PageBadge.Text = GraphPainter.PageKindName(Current.Kind);
         Counts.Text = UiStrings.F("{0} 节点   ·   {1} 关系", Current.Nodes.Count, Current.Edges.Count);
-        var where = _file is null ? UiStrings.T("未保存项目") : Path.GetFileName(_file);
-        StatusText.Text = $"{where}{(_session.Dirty ? UiStrings.T("  ·  有修改") : "")}   |   {ToolName(CanvasView.Mode)}" +
+        RefreshFileStatus();
+        StatusText.Text = ToolName(CanvasView.Mode) +
             (CanvasView.Mode is Tool.Place ? UiStrings.F(" · 点击画布放置{0}", GraphPainter.KindName(CanvasView.PlaceKind)) :
-             CanvasView.Mode is Tool.Rectangle ? " · "+UiStrings.T("在画布拖出矩形节点 (R)") : "");
+             CanvasView.Mode is Tool.Rectangle ? " · "+UiStrings.T("在画布拖出矩形节点 (R)") :
+             CanvasView.Mode is Tool.Region ? " · "+UiStrings.T("在画布拖出分组框") :
+             CanvasView.Mode is Tool.Annotation ? " · "+UiStrings.T("在画布点击放置批注") : "");
         AddPortButton.IsEnabled = SelectedTable is { Interfaces.Count: < PortLayout.MaxRows };
         AlignButton.IsEnabled = CanvasView.Nodes.Count>0;
         InsertJunctionButton.IsEnabled = CanvasView.EdgeId.HasValue;
@@ -158,7 +163,7 @@ public partial class MainWindow : Window
         Title = $"{_session.Document.Title}{(_session.Dirty ? " *" : "")} | StructureMap v{BuildVersion}";
     }
 
-    private static string ToolName(Tool t) => t switch { Tool.Place => UiStrings.T("放置节点"), Tool.Connect => UiStrings.T("连接节点"), Tool.Pan => UiStrings.T("平移画布"), Tool.Rectangle => UiStrings.T("矩形"), _ => UiStrings.T("选择") };
+    private static string ToolName(Tool t) => t switch { Tool.Place => UiStrings.T("放置节点"), Tool.Connect => UiStrings.T("连接节点"), Tool.Pan => UiStrings.T("平移画布"), Tool.Rectangle => UiStrings.T("矩形"), Tool.Region => UiStrings.T("分组框"), Tool.Annotation => UiStrings.T("批注"), _ => UiStrings.T("选择") };
     private static string DirectionName(Direction d) => d switch { Direction.Both => UiStrings.T("双向"), Direction.None => UiStrings.T("无方向"), _ => UiStrings.T("单向") };
     private static string SideName(Side s) => s switch { Side.Left => UiStrings.T("左侧"), Side.Top => UiStrings.T("上侧"), Side.Right => UiStrings.T("右侧"), Side.Bottom => UiStrings.T("下侧"), _ => UiStrings.T("自动") };
     private static string RouteName(RouteKind r) => r switch { RouteKind.Curve => UiStrings.T("曲线"), RouteKind.Straight => UiStrings.T("直线"), _ => UiStrings.T("折线") };
@@ -168,11 +173,12 @@ public partial class MainWindow : Window
         Paint(SelectButton,Tool.Select); Paint(PlaceButton,Tool.Place);
         Paint(ConnectButton,Tool.Connect); Paint(PanButton,Tool.Pan);
         Paint(RectangleButton,Tool.Rectangle);
+        Paint(RegionButton,Tool.Region); Paint(AnnotationButton,Tool.Annotation);
         RefreshStatus();
         void Paint(Button b, Tool t)
         {
             var selected = CanvasView.Mode == t;
-            bool rail=b!=PlaceButton;
+            bool rail=b!=PlaceButton && b!=RegionButton && b!=AnnotationButton;
             b.Background = selected ? GraphPainter.ColorOf("#E7EFFC") : rail ? GraphPainter.ColorOf("#F1F4F8") : Brushes.White;
             b.Foreground = selected ? GraphPainter.ToolInk : GraphPainter.Ink;
             b.BorderBrush = GraphPainter.ColorOf(selected ? "#B8CBE9" : rail ? "#F1F4F8" : "#DFE5E9");
@@ -268,6 +274,8 @@ public partial class MainWindow : Window
     }
 
     private void RectangleToolClick(object sender,RoutedEventArgs e) => SetTool(Tool.Rectangle);
+    private void RegionClick(object sender,RoutedEventArgs e) => SetTool(Tool.Region);
+    private void AnnotationClick(object sender,RoutedEventArgs e) => SetTool(Tool.Annotation);
 
     private void CopyNodes()
     {
@@ -339,7 +347,10 @@ public partial class MainWindow : Window
                 case Key.F: FitCurrentPage(); break;
                 case Key.F2:
                     if (CanvasView.Nodes.Count==1 && Current.Nodes.FirstOrDefault(n=>CanvasView.Nodes.Contains(n.Id)) is { } node)
-                        CanvasView.BeginInlineEdit(node,GraphCanvas.InlineField.Title);
+                    {
+                        if (node.Kind.IsMarkup()) { OpenInspector(); _nameEditor?.Focus(); _nameEditor?.SelectAll(); }
+                        else CanvasView.BeginInlineEdit(node,GraphCanvas.InlineField.Title);
+                    }
                     else { OpenInspector(); _nameEditor?.Focus(); _nameEditor?.SelectAll(); }
                     break;
                 case Key.Delete: DeleteSelection(); break;
@@ -351,24 +362,10 @@ public partial class MainWindow : Window
     }
 
     private void SaveClick(object sender, RoutedEventArgs e) => Save(false);
-    private bool Save(bool asNew)
-    {
-        try
-        {
-            CanvasView.Focus();
-            _file = Library.Save(_session.Document,asNew ? null : _file);
-            _session.MarkSaved();
-            RefreshStatus();
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
-        { ShowError(ex.Message); return false; }
-    }
-
     private bool CanLeave()
     {
         if (!_session.Dirty) return true;
-        return MessageBox.Show(this,UiStrings.T("当前项目有未保存的修改。是否保存到项目库？"),UiStrings.T("逻辑结构绘图工具"),MessageBoxButton.YesNoCancel,MessageBoxImage.Warning,MessageBoxResult.Cancel) switch
+        return MessageBox.Show(this,UiStrings.T("当前项目有未保存的修改。是否保存？"),UiStrings.T("逻辑结构绘图工具"),MessageBoxButton.YesNoCancel,MessageBoxImage.Warning,MessageBoxResult.Cancel) switch
         { MessageBoxResult.Yes => Save(false), MessageBoxResult.No => true, _ => false };
     }
     private void WindowClosing(object? sender, CancelEventArgs e)
@@ -387,12 +384,12 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog()==true && dialog.Document is { } doc)
         {
             if (FindOpen(dialog.SavedPath) is { } open && open != this) { open.Activate(); return; }
-            SetDocument(doc,dialog.SavedPath);
+            SetDocument(doc,dialog.SavedPath,dialog.ImportedPath);
         }
     }
     internal void OpenPath(string path)
     {
-        try { SetDocument(DocumentFile.Read(path),Library.Manages(path) ? Path.GetFullPath(path) : null); }
+        try { path=Path.GetFullPath(path); bool managed=Library.Manages(path); SetDocument(DocumentFile.Read(path),managed ? path : null,managed ? null : path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException or ArgumentException)
         { ShowError(ex.Message); }
     }

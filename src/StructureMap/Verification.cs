@@ -8,7 +8,7 @@ using StructureMap.Core;
 
 namespace StructureMap;
 
-internal static class Verification
+internal static partial class Verification
 {
     public static void VerifyLanguage(string locale,string output)
     {
@@ -237,8 +237,9 @@ internal static class Verification
 
         var empty=c.BuildCanvasMenu(c.ToScreen(new(333,120)))!;
         var direct=empty.Items.OfType<MenuItem>().ToArray();
-        Require(direct.Length==6 && direct.Take(3).Select(x=>x.Header).SequenceEqual(new object[]{"新建文本框","新建接口表","新建备注"}) &&
+        Require(direct.Length==7 && direct.Take(3).Select(x=>x.Header).SequenceEqual(new object[]{"新建文本框","新建接口表","新建备注"}) &&
             direct.Single(x=>Equals(x.Header,"更多节点类型")).Items.Count==5 &&
+            direct.Single(x=>Equals(x.Header,"画布标记")).Items.Count==2 &&
             direct.Single(x=>Equals(x.Header,"图页与视图")).Items.Count==2,
             "The empty menu must prioritize three common choices and keep specialized and page commands grouped.");
         empty.Measure(new Size(360,600));

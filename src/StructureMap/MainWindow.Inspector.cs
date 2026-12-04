@@ -9,10 +9,12 @@ namespace StructureMap;
 
 public partial class MainWindow
 {
+    private TextBox? _annotationEditor;
     private void RefreshInspector()
     {
         if (!_ready || CanvasView.Page is null) return;
         _nameEditor = null;
+        _annotationEditor = null;
         Inspector.Children.Clear();
 
         if (CanvasView.EdgeId is Guid e && Current.Edges.FirstOrDefault(x => x.Id == e) is { } edge)
@@ -27,10 +29,10 @@ public partial class MainWindow
             if (edge.FromSide == Side.Auto && edge.ToSide == Side.Auto)
                 ChoiceField(UiStrings.T("走线"), Enum.GetValues<RouteKind>(), RouteName, edge.Route, x => edge.Route = x);
             else Inspector.Children.Add(new TextBlock { Text = UiStrings.T("走线  ·  直角折线"), Foreground = GraphPainter.Muted, Margin = new(0,10,0,0) });
-            ChoiceField(UiStrings.T("起点"), Current.Nodes.Where(n => n.Id != edge.To).Select(n => n.Id), NodeName, edge.From,
+            ChoiceField(UiStrings.T("起点"), Current.Nodes.Where(n => n.Id != edge.To && !n.Kind.IsMarkup()).Select(n => n.Id), NodeName, edge.From,
                 x => { edge.From = x; edge.FromRowId = null; edge.FromSide = Side.Auto; }, rebuild:true);
             PortFields(edge,true);
-            ChoiceField(UiStrings.T("终点"), Current.Nodes.Where(n => n.Id != edge.From).Select(n => n.Id), NodeName, edge.To,
+            ChoiceField(UiStrings.T("终点"), Current.Nodes.Where(n => n.Id != edge.From && !n.Kind.IsMarkup()).Select(n => n.Id), NodeName, edge.To,
                 x => { edge.To = x; edge.ToRowId = null; edge.ToSide = Side.Auto; }, rebuild:true);
             PortFields(edge,false);
             var dashed = new CheckBox { Content = UiStrings.T("虚线"), IsChecked = edge.Dashed, Margin = new(0,10,0,0) };
@@ -53,9 +55,22 @@ public partial class MainWindow
 
         if (Current.Nodes.FirstOrDefault(n => CanvasView.Nodes.Contains(n.Id)) is { } node)
         {
+            if (node.Kind.IsMarkup())
+            {
+                InspectorType.Text=GraphPainter.KindName(node.Kind);
+                _nameEditor=TextField(UiStrings.T("标题"),node.Title,120,s=>node.Title=s);
+                if (node.Kind==NodeKind.Annotation)
+                    _annotationEditor=TextField(UiStrings.T("批注正文"),node.Notes,4000,s=>node.Notes=s,multiline:true);
+                string[] choices=["红","蓝","青","紫"];
+                ChoiceField(UiStrings.T("标记颜色"),Enumerable.Range(0,4),x=>UiStrings.T(choices[x]),node.MarkupColor,x=>node.MarkupColor=x);
+                NumberField(UiStrings.T("宽度"),()=>node.Width,x=>node.Width=x,92,2000);
+                NumberField(UiStrings.T("高度"),()=>node.Height,x=>node.Height=x,60,2000);
+                AddInspectorButton(UiStrings.T("删除所选标记"),DeleteSelection);
+                return;
+            }
             InspectorType.Text = UiStrings.T("节点");
             _nameEditor = TextField(UiStrings.T("节点名称"), node.Title, 120, s => node.Title = s, fallback:GraphPainter.PlainNode(node)?null:UiStrings.T("未命名节点"));
-            ChoiceField(UiStrings.T("类型"), node.Interfaces.Count > 0 || node.PlainTable ? [NodeKind.InterfaceTable] : Enum.GetValues<NodeKind>(),
+            ChoiceField(UiStrings.T("类型"), node.Interfaces.Count > 0 || node.PlainTable ? [NodeKind.InterfaceTable] : Enum.GetValues<NodeKind>().Where(k=>!k.IsMarkup()),
                 GraphPainter.KindName,node.Kind,x => node.Kind = x,rebuild:true);
             TextField(UiStrings.T("摘要"), node.Detail, 240, s => node.Detail = s);
             TextField(UiStrings.T("备注"), node.Notes, 4000, s => node.Notes = s, multiline:true);

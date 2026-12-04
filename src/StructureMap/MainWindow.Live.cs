@@ -202,7 +202,7 @@ public partial class MainWindow
         if (other is null)
         {
             other = new MainWindow();
-            other.SetDocument(document,dialog.SavedPath);
+            other.SetDocument(document,dialog.SavedPath,dialog.ImportedPath);
         }
         Tile(this,other);
         if (openNow) other.Show();
